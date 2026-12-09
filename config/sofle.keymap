@@ -15,13 +15,12 @@
 #define RAISE 2
 #define ADJUST 3
 
-// 1.3" OLED (128 wide x 64 high, SH1106 chip) instead of the 0.91" 128x32 SSD1306 the Sofle shield assumes.
+// 1.3" OLED (128 wide x 64 high, SSD1306-type chip) instead of the 0.91" 128x32 SSD1306 the Sofle shield assumes.
+// First tried SH1106 settings (compatible = "sinowealth,sh1106", segment-offset = <2>): gave random horizontal lines.
 // To go back to the 0.91" screens, delete this whole block.
 &oled {
-    compatible = "sinowealth,sh1106";
     height = <64>;
     multiplex-ratio = <63>;
-    segment-offset = <2>;           // SH1106 has 132 columns of RAM; the panel starts at column 2
     /delete-property/ com-sequential; // 64-row panels use the alternative COM pin layout
 };
 
