@@ -25,3 +25,12 @@ include:
   # One-off: clears stored pairing/Bluetooth settings. Flash to a board, then flash the normal firmware.
   - board: nice_nano_v2
     shield: settings_reset
+  # Debug: same firmware as above but with USB logging, to see the split-link messages on a serial console.
+  - board: nice_nano_v2
+    shield: sofle_left
+    cmake-args: -DCONFIG_ZMK_USB_LOGGING=y
+    artifact-name: sofle_left_logging
+  - board: nice_nano_v2
+    shield: sofle_right
+    cmake-args: -DCONFIG_ZMK_USB_LOGGING=y
+    artifact-name: sofle_right_logging
