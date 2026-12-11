@@ -32,13 +32,21 @@ config SSD1312_INTERNAL_IREF
 	  need the internal one.
 
 config SSD1312_FLIP_X
-	bool "Mirror the picture left to right (done in software)"
+	bool "Mirror the picture left to right (software)"
 
 config SSD1312_FLIP_Y
-	bool "Mirror each half of the picture top to bottom (COM scan direction, C8h)"
+	bool "Mirror each half of the picture top to bottom (software)"
 
 config SSD1312_SWAP_HALVES
-	bool "Memory columns 0..63 drive the top half instead of the bottom half"
+	bool "Pages 0..7 drive the top half and pages 8..15 the bottom half"
+
+config SSD1312_START_LINE
+	int "Display start line (40h + n): rotates the memory rows across the screen"
+	range 0 63
+	default 33
+	help
+	  Measured on the GME64128-02: with 0 the picture is rotated by 31 pixels across the screen;
+	  33 puts memory row x at screen x.
 
 config SSD1312_POWER_CYCLE
 	bool "Cut and restore the OLED power rail at boot (true power-on reset)"

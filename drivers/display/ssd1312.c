@@ -4,26 +4,29 @@
  * Derived from Zephyr's drivers/display/ssd1306.c (Copyright (c) 2018 PHYTEC Messtechnik GmbH),
  * licensed under Apache-2.0. Written for ZMK v0.3.0 (Zephyr 3.5).
  *
- * Measured on the real module (11/12/2026), not taken from the datasheet:
+ * Measured on the real module (11/12/2026), from test-pattern photos, not from the datasheet:
  *  - Only page addressing works (20h 02h, then B0h+page and 00h/10h column). The COM-Page H and
  *    SEG-Page H modes the datasheet describes, and their 21h/22h windows, change nothing.
- *  - The 128 x 64 matrix is folded: the 64 COM lines run DOWN the screen, and the 128 SEG lines
- *    are split in two, SEG 0..63 across the bottom half and SEG 64..127 across the top half
- *    (USB end of the module at the top).
- *  - A data write never runs on past column 63 into the other half, so every data chunk is sent
- *    with its own page and column address and never crosses a half.
+ *  - One memory byte is 8 pixels running ACROSS the screen (bit 0 on the left), and memory
+ *    columns run DOWN the screen, one per pixel row. Page = which 8-pixel group across.
+ *  - The rows (COM lines) are rotated by 31 at the controller: with start line 0, screen x shows
+ *    memory row (x + 31) % 64. Start line 33 (61h) puts memory row x at screen x.
+ *  - Column addresses wrap at 64: column 64 lands on column 0. So the bottom half of the screen
+ *    is pages 0..7, columns 0..63. The top half is assumed to be pages 8..15 (B8h..BFh); NOT YET
+ *    CONFIRMED.
  *  - The panel keeps its memory and settings while powered (battery fitted), so the power rail is
  *    cycled at boot for a true power-on reset.
  *
- * So LVGL's vertical-tile buffer (one byte = 8 pixels down) maps straight on: the 8-pixel stripe at
- * logical y is page (y % 64) / 8, at column 64 + x in the top half or column x in the bottom half.
+ * LVGL is asked for horizontal bytes (no SCREEN_INFO_MONO_VTILED): one byte = 8 pixels across, rows
+ * one after another. Each byte group across is one page, each pixel row one column, so a run of
+ * rows is a run of consecutive columns in one page.
  *
  * From the SSD1312 datasheet: charge pump on with 8Dh 12h/52h/72h/92h or off with 8Dh 10h; the
  * reset state uses an external current reference, ADh 50h selects the internal one.
  *
- * Orientation switches: CONFIG_SSD1312_FLIP_X mirrors left-right (in software),
- * CONFIG_SSD1312_FLIP_Y mirrors each half top-bottom (COM scan, C8h),
- * CONFIG_SSD1312_SWAP_HALVES puts SEG 0..63 in the top half instead.
+ * Orientation switches, all in software: CONFIG_SSD1312_FLIP_X mirrors left-right,
+ * CONFIG_SSD1312_FLIP_Y mirrors each half top-bottom, CONFIG_SSD1312_SWAP_HALVES uses pages 0..7
+ * for the top half and 8..15 for the bottom.
  */
 
 #define DT_DRV_COMPAT solomon_ssd1312
@@ -59,7 +62,6 @@ LOG_MODULE_REGISTER(ssd1312, CONFIG_DISPLAY_LOG_LEVEL);
 #define SSD1312_SET_SEG_NORMAL             0xA0
 #define SSD1312_SET_MULTIPLEX              0xA8
 #define SSD1312_SET_COM_NORMAL             0xC0
-#define SSD1312_SET_COM_FLIPPED            0xC8
 #define SSD1312_SET_DISPLAY_OFFSET         0xD3
 #define SSD1312_SET_CLOCK                  0xD5
 #define SSD1312_SET_PRECHARGE              0xD9
@@ -72,7 +74,7 @@ LOG_MODULE_REGISTER(ssd1312, CONFIG_DISPLAY_LOG_LEVEL);
 #define SSD1312_WIDTH  64
 #define SSD1312_HEIGHT 128
 #define SSD1312_HALF   64 /* rows per half, and SEG lines per half */
-#define SSD1312_PAGES  8  /* 64 COM lines / 8 */
+#define SSD1312_PAGES  8  /* pages per half: 64 COM lines / 8 */
 
 /* Largest data burst sent in one I2C transaction; also never more than one half. */
 #define SSD1312_CHUNK 64
@@ -99,8 +101,8 @@ struct ssd1312_data {
 	uint8_t stage; /* 0 not started, 1 commands, 2 clearing/test pattern, 3 display on */
 	uint8_t reports;
 #if CONFIG_SSD1312_TEST_PATTERN
-	/* Test picture in LVGL's layout: 16 stripes of 8 rows, 64 bytes each. */
-	uint8_t fb[(SSD1312_HEIGHT / 8) * SSD1312_WIDTH];
+	/* Test picture in LVGL's horizontal layout: 128 rows of 8 bytes. */
+	uint8_t fb[SSD1312_HEIGHT][SSD1312_WIDTH / 8];
 #endif
 };
 
@@ -169,7 +171,7 @@ static int ssd1312_send_run(const struct device *dev, uint8_t page, uint8_t col,
 			    const uint8_t *data, size_t n)
 {
 	uint8_t cmd[] = {
-		SSD1312_SET_PAGE_START | page,
+		SSD1312_SET_PAGE_START | (page & 0x0F),
 		SSD1312_SET_LOW_COL | (col & 0x0F),
 		SSD1312_SET_HIGH_COL | (col >> 4),
 	};
@@ -181,40 +183,59 @@ static int ssd1312_send_run(const struct device *dev, uint8_t page, uint8_t col,
 	return ssd1312_write_bus(dev, data, n, false) ? -EIO : 0;
 }
 
-/* Write a window of LVGL vertical tiles (one byte = 8 pixels down, bit 0 on top).
- * x, w in pixels (0..63); y, h in pixels, multiples of 8.
+static inline uint8_t ssd1312_reverse_bits(uint8_t b)
+{
+	b = (uint8_t)((b & 0xF0) >> 4 | (b & 0x0F) << 4);
+	b = (uint8_t)((b & 0xCC) >> 2 | (b & 0x33) << 2);
+	b = (uint8_t)((b & 0xAA) >> 1 | (b & 0x55) << 1);
+	return b;
+}
+
+/* Write a window of LVGL horizontal bytes (one byte = 8 pixels across, bit 0 on the left, rows one
+ * after another). x and w are multiples of 8; y and h are any rows.
  */
-static int ssd1312_write_tiles(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
-			       uint16_t h, const uint8_t *buf)
+static int ssd1312_write_rows(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
+			      uint16_t h, const uint8_t *buf)
 {
 	uint8_t tmp[SSD1312_CHUNK];
+	uint16_t stride = w / 8U;
 
-	for (uint16_t t = 0; t < h / 8U; t++) {
-		uint16_t ly = y + t * 8U;
-		bool top = ly < SSD1312_HALF;
-		uint8_t seg_base = (top != IS_ENABLED(CONFIG_SSD1312_SWAP_HALVES)) ? SSD1312_HALF : 0;
-		uint8_t page = (ly % SSD1312_HALF) / 8U;
-		const uint8_t *src = buf + t * w;
+	for (uint16_t gi = 0; gi < stride; gi++) {
+		uint8_t group = (x / 8U) + gi;
+		uint8_t page_in_half =
+			IS_ENABLED(CONFIG_SSD1312_FLIP_X) ? (SSD1312_WIDTH / 8U - 1U - group) : group;
+		uint16_t r = 0;
 
-		for (uint16_t off = 0; off < w; off += SSD1312_CHUNK) {
-			uint16_t n = MIN((uint16_t)SSD1312_CHUNK, (uint16_t)(w - off));
-			uint16_t lx = x + off;
-			const uint8_t *run = src + off;
+		while (r < h) {
+			uint16_t ly = y + r;
+			bool top = ly < SSD1312_HALF;
+			uint16_t row_in_half = ly % SSD1312_HALF;
+			/* rows left in this half, and in this write */
+			uint16_t n = MIN((uint16_t)(SSD1312_HALF - row_in_half), (uint16_t)(h - r));
+			uint8_t page = page_in_half +
+				       ((top != IS_ENABLED(CONFIG_SSD1312_SWAP_HALVES)) ? 8U : 0U);
 			uint8_t col;
 
-			if (IS_ENABLED(CONFIG_SSD1312_FLIP_X)) {
-				for (uint16_t i = 0; i < n; i++) {
-					tmp[i] = run[n - 1U - i];
-				}
-				run = tmp;
-				col = seg_base + (SSD1312_WIDTH - (lx + n));
-			} else {
-				col = seg_base + lx;
-			}
+			for (uint16_t i = 0; i < n; i++) {
+				uint8_t b = buf[(r + i) * stride + gi];
 
-			if (ssd1312_send_run(dev, page, col, run, n)) {
+				if (IS_ENABLED(CONFIG_SSD1312_FLIP_X)) {
+					b = ssd1312_reverse_bits(b);
+				}
+				if (IS_ENABLED(CONFIG_SSD1312_FLIP_Y)) {
+					tmp[n - 1U - i] = b;
+				} else {
+					tmp[i] = b;
+				}
+			}
+			col = IS_ENABLED(CONFIG_SSD1312_FLIP_Y)
+				      ? (uint8_t)(SSD1312_HALF - (row_in_half + n))
+				      : (uint8_t)row_in_half;
+
+			if (ssd1312_send_run(dev, page, col, tmp, n)) {
 				return -EIO;
 			}
+			r += n;
 		}
 	}
 
@@ -224,7 +245,7 @@ static int ssd1312_write_tiles(const struct device *dev, uint16_t x, uint16_t y,
 #if CONFIG_SSD1312_TEST_PATTERN
 static inline void test_px(struct ssd1312_data *data, uint16_t x, uint16_t y)
 {
-	data->fb[(y / 8) * SSD1312_WIDTH + x] |= BIT(y & 7);
+	data->fb[y][x >> 3] |= BIT(x & 7);
 }
 
 /* Known picture in logical (portrait) coordinates, x 0..63 to the right, y 0..127 down, USB end
@@ -309,8 +330,8 @@ static int ssd1312_write(const struct device *dev, const uint16_t x, const uint1
 		return -ENOTSUP;
 	}
 
-	if ((y & 0x7) != 0U || (desc->height & 0x7) != 0U) {
-		LOG_ERR("Unsupported origin or height");
+	if ((x & 0x7) != 0U || (desc->width & 0x7) != 0U) {
+		LOG_ERR("Unsupported origin or width");
 		return -ENOTSUP;
 	}
 
@@ -324,7 +345,7 @@ static int ssd1312_write(const struct device *dev, const uint16_t x, const uint1
 		return -EINVAL;
 	}
 
-	return ssd1312_write_tiles(dev, x, y, desc->width, desc->height, buf);
+	return ssd1312_write_rows(dev, x, y, desc->width, desc->height, buf);
 }
 
 static int ssd1312_read(const struct device *dev, const uint16_t x, const uint16_t y,
@@ -352,7 +373,7 @@ static void ssd1312_get_capabilities(const struct device *dev, struct display_ca
 	caps->y_resolution = config->height;
 	caps->supported_pixel_formats = PIXEL_FORMAT_MONO10;
 	caps->current_pixel_format = PIXEL_FORMAT_MONO10;
-	caps->screen_info = SCREEN_INFO_MONO_VTILED;
+	caps->screen_info = 0; /* horizontal bytes, bit 0 on the left */
 }
 
 static int ssd1312_set_orientation(const struct device *dev,
@@ -389,10 +410,9 @@ static int ssd1312_init_device(const struct device *dev)
 	cmd[n++] = 63; /* 64 COM lines */
 	cmd[n++] = SSD1312_SET_DISPLAY_OFFSET;
 	cmd[n++] = 0x00;
-	cmd[n++] = SSD1312_SET_START_LINE;
+	cmd[n++] = SSD1312_SET_START_LINE | (CONFIG_SSD1312_START_LINE & 0x3F);
 	cmd[n++] = SSD1312_SET_SEG_NORMAL;
-	cmd[n++] = IS_ENABLED(CONFIG_SSD1312_FLIP_Y) ? SSD1312_SET_COM_FLIPPED
-						     : SSD1312_SET_COM_NORMAL;
+	cmd[n++] = SSD1312_SET_COM_NORMAL;
 	cmd[n++] = SSD1312_SET_MEM_ADDR_MODE;
 	cmd[n++] = SSD1312_MEM_ADDR_PAGE;
 	cmd[n++] = SSD1312_SET_PRECHARGE;
@@ -422,22 +442,20 @@ static int ssd1312_init_device(const struct device *dev)
 
 	data->stage = 2;
 
-	/* Clear all of the controller RAM, page by page and half by half. Kept in RAM, not flash,
-	 * because the nRF I2C hardware reads its data by DMA from RAM.
+	/* Clear the controller RAM: pages 0..15, columns 0..63. Kept in RAM, not flash, because the
+	 * nRF I2C hardware reads its data by DMA from RAM.
 	 */
 	static uint8_t zeros[SSD1312_CHUNK];
 
-	for (uint8_t page = 0; page < SSD1312_PAGES; page++) {
-		for (uint8_t col = 0; col < 2 * SSD1312_HALF; col += SSD1312_CHUNK) {
-			if (ssd1312_send_run(dev, page, col, zeros, sizeof(zeros))) {
-				return -EIO;
-			}
+	for (uint8_t page = 0; page < 2U * SSD1312_PAGES; page++) {
+		if (ssd1312_send_run(dev, page, 0, zeros, sizeof(zeros))) {
+			return -EIO;
 		}
 	}
 
 #if CONFIG_SSD1312_TEST_PATTERN
 	ssd1312_draw_test_pattern(data);
-	if (ssd1312_write_tiles(dev, 0, 0, SSD1312_WIDTH, SSD1312_HEIGHT, data->fb)) {
+	if (ssd1312_write_rows(dev, 0, 0, SSD1312_WIDTH, SSD1312_HEIGHT, &data->fb[0][0])) {
 		return -EIO;
 	}
 #endif
