@@ -4,17 +4,20 @@
  * Derived from Zephyr's drivers/display/ssd1306.c (Copyright (c) 2018 PHYTEC Messtechnik GmbH),
  * licensed under Apache-2.0. Written for ZMK v0.3.0 (Zephyr 3.5).
  *
- * Why a separate driver: the SSD1312 is a 128 segment x 64 common controller and differs from the
- * SSD1306 that Zephyr's driver assumes:
- *  - The charge pump is enabled with 8Dh followed by 12h / 52h / 72h / 92h. Zephyr sends 14h, which is
- *    not a valid SSD1312 code, so the pump never starts.
- *  - The reset state selects an EXTERNAL current reference (IREF). Modules with no IREF resistor need
- *    the internal one selected with ADh 50h.
- *  - A portrait 64x128 panel is the 128x64 matrix turned on its side. This driver presents a 64 wide
- *    by 128 high display to LVGL and transposes it into the controller's RAM itself.
+ * Why a separate driver: the SSD1312 differs from the SSD1306 that Zephyr's driver assumes:
+ *  - Addressing mode (20h): the chip accepts only 01b (COM-Page H), 10b (Page) and the SEG-Page H
+ *    mode 09h. Zephyr sends 00h, which the datasheet calls invalid.
+ *  - SEG-Page H mode is made for portrait panels: one byte is 8 pixels along the 128 (SEG) side, and
+ *    the column pointer runs along the 64 (COM) side. That is exactly LVGL's vertical-tile format for
+ *    a 64 wide, 128 high display, so the picture is written straight through, column window
+ *    (21h) 0..63 and page window (22h) 0..15, no transposing.
+ *  - The charge pump is enabled with 8Dh then 12h / 52h / 72h / 92h. Zephyr sends 14h, which is not
+ *    a valid SSD1312 code.
+ *  - The reset state selects an EXTERNAL current reference (IREF). Modules without an IREF
+ *    resistor need the internal one selected with ADh 50h.
  *
- * Geometry: logical x (0..63) runs along the COMMON (row) direction, logical y (0..127) runs along the
- * SEGMENT (column) direction. CONFIG_SSD1312_FLIP_X / FLIP_Y mirror them if the picture is reversed.
+ * CONFIG_SSD1312_FLIP_X mirrors left-right (COM scan direction), CONFIG_SSD1312_FLIP_Y mirrors
+ * top-bottom (SEG remap).
  */
 
 #define DT_DRV_COMPAT solomon_ssd1312
@@ -34,38 +37,37 @@ LOG_MODULE_REGISTER(ssd1312, CONFIG_DISPLAY_LOG_LEVEL);
 #define SSD1312_CONTROL_ALL_BYTES_DATA 0x40
 
 /* Commands (SSD1312 datasheet Rev 1.0, command table) */
-#define SSD1312_SET_CONTRAST         0x81
+#define SSD1312_SET_CONTRAST               0x81
 #define SSD1312_ENTIRE_DISPLAY_FOLLOWS_RAM 0xA4
-#define SSD1312_SET_NORMAL_DISPLAY   0xA6
-#define SSD1312_SET_REVERSE_DISPLAY  0xA7
-#define SSD1312_DISPLAY_OFF          0xAE
-#define SSD1312_DISPLAY_ON           0xAF
-#define SSD1312_SET_MEM_ADDR_MODE    0x20
-#define SSD1312_MEM_ADDR_PAGE        0x02
-#define SSD1312_SET_PAGE_START       0xB0
-#define SSD1312_SET_LOW_COL          0x00
-#define SSD1312_SET_HIGH_COL         0x10
-#define SSD1312_SET_START_LINE       0x40
-#define SSD1312_SET_SEG_NORMAL       0xA0
-#define SSD1312_SET_MULTIPLEX        0xA8
-#define SSD1312_SET_COM_NORMAL       0xC0
-#define SSD1312_SET_DISPLAY_OFFSET   0xD3
-#define SSD1312_SET_CLOCK            0xD5
-#define SSD1312_SET_PRECHARGE        0xD9
-#define SSD1312_SET_VCOMH            0xDB
-#define SSD1312_SET_IREF             0xAD
-#define SSD1312_IREF_INTERNAL        0x50
-#define SSD1312_SET_CHARGE_PUMP      0x8D
-#define SSD1312_CHARGE_PUMP_OFF      0x10
+#define SSD1312_SET_NORMAL_DISPLAY         0xA6
+#define SSD1312_SET_REVERSE_DISPLAY        0xA7
+#define SSD1312_DISPLAY_OFF                0xAE
+#define SSD1312_DISPLAY_ON                 0xAF
+#define SSD1312_SET_MEM_ADDR_MODE          0x20
+#define SSD1312_MEM_ADDR_SEG_PAGE_H        0x09 /* A[3]=1, A[1:0]=01b */
+#define SSD1312_SET_COLUMN_ADDR            0x21 /* SEG-Page H mode: columns 0..63 (COM direction) */
+#define SSD1312_SET_PAGE_ADDR              0x22 /* SEG-Page H mode: pages 0..15 (8 SEG each) */
+#define SSD1312_SET_START_LINE             0x40
+#define SSD1312_SET_SEG_NORMAL             0xA0
+#define SSD1312_SET_SEG_REMAP              0xA1
+#define SSD1312_SET_MULTIPLEX              0xA8
+#define SSD1312_SET_COM_NORMAL             0xC0
+#define SSD1312_SET_COM_FLIPPED            0xC8
+#define SSD1312_SET_DISPLAY_OFFSET         0xD3
+#define SSD1312_SET_CLOCK                  0xD5
+#define SSD1312_SET_PRECHARGE              0xD9
+#define SSD1312_SET_VCOMH                  0xDB
+#define SSD1312_SET_IREF                   0xAD
+#define SSD1312_IREF_INTERNAL              0x50
+#define SSD1312_SET_CHARGE_PUMP            0x8D
+#define SSD1312_CHARGE_PUMP_OFF            0x10
 
-/* Controller RAM: 128 columns (segments) x 8 pages (64 commons) */
-#define SSD1312_COLS  128
-#define SSD1312_ROWS  64
-#define SSD1312_PAGES (SSD1312_ROWS / 8)
+#define SSD1312_WIDTH  64
+#define SSD1312_HEIGHT 128
+#define SSD1312_PAGES  (SSD1312_HEIGHT / 8)
 
-/* Logical (LVGL) size of the portrait panel */
-#define SSD1312_WIDTH  SSD1312_ROWS
-#define SSD1312_HEIGHT SSD1312_COLS
+/* Largest data burst sent in one I2C transaction. */
+#define SSD1312_CHUNK 64
 
 struct ssd1312_config {
 	struct i2c_dt_spec bus;
@@ -77,11 +79,14 @@ struct ssd1312_config {
 };
 
 struct ssd1312_data {
-	/* Shadow copy of the controller RAM, [page][column]. */
-	uint8_t fb[SSD1312_PAGES][SSD1312_COLS];
+#if CONFIG_SSD1312_TEST_PATTERN
+	uint8_t fb[SSD1312_PAGES * SSD1312_WIDTH];
+#else
+	uint8_t unused;
+#endif
 };
 
-static int ssd1312_write_bus(const struct device *dev, uint8_t *buf, size_t len, bool command)
+static int ssd1312_write_bus(const struct device *dev, const uint8_t *buf, size_t len, bool command)
 {
 	const struct ssd1312_config *config = dev->config;
 
@@ -112,36 +117,45 @@ static int ssd1312_set_contrast(const struct device *dev, const uint8_t contrast
 	return ssd1312_write_bus(dev, cmd, sizeof(cmd), true);
 }
 
-/* Map a logical x (0..63) to a controller row (0..63). */
-static inline uint16_t ssd1312_row(uint16_t lx)
+/* Write a window of vertical-tile data (one byte = 8 pixels down the 128 side) in SEG-Page H mode.
+ * x and width are in pixels (0..63), y and height in pixels, both multiples of 8 on y.
+ */
+static int ssd1312_write_window(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
+				uint16_t h, const uint8_t *data, size_t len)
 {
-	return IS_ENABLED(CONFIG_SSD1312_FLIP_X) ? (SSD1312_ROWS - 1 - lx) : lx;
-}
+	uint8_t cmd[] = {
+		SSD1312_SET_MEM_ADDR_MODE, SSD1312_MEM_ADDR_SEG_PAGE_H,
+		SSD1312_SET_COLUMN_ADDR,   (uint8_t)x,
+		(uint8_t)(x + w - 1),      SSD1312_SET_PAGE_ADDR,
+		(uint8_t)(y / 8),          (uint8_t)((y + h) / 8 - 1),
+	};
 
-/* Map a logical y (0..127) to a controller column (0..127). */
-static inline uint16_t ssd1312_col(uint16_t ly)
-{
-	return IS_ENABLED(CONFIG_SSD1312_FLIP_Y) ? (SSD1312_COLS - 1 - ly) : ly;
-}
-
-static inline void ssd1312_set_px(struct ssd1312_data *data, uint16_t lx, uint16_t ly, bool on)
-{
-	uint16_t row = ssd1312_row(lx);
-	uint16_t col = ssd1312_col(ly);
-	uint8_t mask = BIT(row & 7);
-
-	if (on) {
-		data->fb[row >> 3][col] |= mask;
-	} else {
-		data->fb[row >> 3][col] &= (uint8_t)~mask;
+	if (ssd1312_write_bus(dev, cmd, sizeof(cmd), true)) {
+		return -EIO;
 	}
+
+	for (size_t off = 0; off < len; off += SSD1312_CHUNK) {
+		size_t n = MIN((size_t)SSD1312_CHUNK, len - off);
+
+		if (ssd1312_write_bus(dev, data + off, n, false)) {
+			return -EIO;
+		}
+	}
+
+	return 0;
 }
 
 #if CONFIG_SSD1312_TEST_PATTERN
-/* Known picture, drawn in logical (portrait) coordinates through the same mapping as LVGL's output:
- * border, rulers (long tick every 32, medium every 16, short every 8), a filled 10x10 square at the
- * top right, a 4x4 square at the bottom left, a diagonal from the top left, and a letter F, scaled
- * by 3, at the top left. If the controller maps the screen as assumed, the F reads upright.
+static inline void test_px(struct ssd1312_data *data, uint16_t x, uint16_t y)
+{
+	data->fb[(y / 8) * SSD1312_WIDTH + x] |= BIT(y & 7);
+}
+
+/* Known picture in logical (portrait) coordinates, x 0..63 to the right, y 0..127 down:
+ * border; rulers (long tick every 32, medium every 16, short every 8) down the left edge and along
+ * the top edge; a filled 10x10 square at the top right; a 4x4 square at the bottom left; a diagonal
+ * from (0,60); and a letter F, scaled by 3, near the top left. An upright F at the top left with
+ * the long ruler ticks starting at the corner means no flip is needed.
  */
 static const char test_glyph_f[7][6] = {"XXXXX", "X....", "XXXX.", "X....", "X....", "X....", "X...."};
 
@@ -150,46 +164,40 @@ static void ssd1312_draw_test_pattern(struct ssd1312_data *data)
 	memset(data->fb, 0, sizeof(data->fb));
 
 	for (uint16_t x = 0; x < SSD1312_WIDTH; x++) {
-		ssd1312_set_px(data, x, 0, true);
-		ssd1312_set_px(data, x, SSD1312_HEIGHT - 1, true);
+		test_px(data, x, 0);
+		test_px(data, x, SSD1312_HEIGHT - 1);
 	}
 	for (uint16_t y = 0; y < SSD1312_HEIGHT; y++) {
-		ssd1312_set_px(data, 0, y, true);
-		ssd1312_set_px(data, SSD1312_WIDTH - 1, y, true);
+		test_px(data, 0, y);
+		test_px(data, SSD1312_WIDTH - 1, y);
 	}
-	/* ruler down the left edge */
 	for (uint16_t y = 0; y < SSD1312_HEIGHT; y += 8) {
 		uint16_t len = (y % 32 == 0) ? 10 : (y % 16 == 0) ? 6 : 3;
 
 		for (uint16_t t = 1; t <= len; t++) {
-			ssd1312_set_px(data, t, y, true);
+			test_px(data, t, y);
 		}
 	}
-	/* ruler along the top edge */
 	for (uint16_t x = 0; x < SSD1312_WIDTH; x += 8) {
 		uint16_t len = (x % 32 == 0) ? 10 : (x % 16 == 0) ? 6 : 3;
 
 		for (uint16_t t = 1; t <= len; t++) {
-			ssd1312_set_px(data, x, t, true);
+			test_px(data, x, t);
 		}
 	}
-	/* filled 10x10 square at the top right */
 	for (uint16_t y = 14; y < 24; y++) {
 		for (uint16_t x = 50; x < 60; x++) {
-			ssd1312_set_px(data, x, y, true);
+			test_px(data, x, y);
 		}
 	}
-	/* 4x4 square at the bottom left */
 	for (uint16_t y = 120; y < 124; y++) {
 		for (uint16_t x = 3; x < 7; x++) {
-			ssd1312_set_px(data, x, y, true);
+			test_px(data, x, y);
 		}
 	}
-	/* diagonal */
 	for (uint16_t i = 0; i < SSD1312_WIDTH; i++) {
-		ssd1312_set_px(data, i, 60 + i, true);
+		test_px(data, i, 60 + i);
 	}
-	/* letter F, 3x scale, at (14, 30) */
 	for (uint16_t gy = 0; gy < 7; gy++) {
 		for (uint16_t gx = 0; gx < 5; gx++) {
 			if (test_glyph_f[gy][gx] != 'X') {
@@ -197,7 +205,7 @@ static void ssd1312_draw_test_pattern(struct ssd1312_data *data)
 			}
 			for (uint16_t dy = 0; dy < 3; dy++) {
 				for (uint16_t dx = 0; dx < 3; dx++) {
-					ssd1312_set_px(data, 14 + gx * 3 + dx, 30 + gy * 3 + dy, true);
+					test_px(data, 14 + gx * 3 + dx, 30 + gy * 3 + dy);
 				}
 			}
 		}
@@ -205,37 +213,11 @@ static void ssd1312_draw_test_pattern(struct ssd1312_data *data)
 }
 #endif /* CONFIG_SSD1312_TEST_PATTERN */
 
-/* Send controller pages [page0, page1], columns [col0, col1], from the shadow buffer. */
-static int ssd1312_push(const struct device *dev, uint8_t page0, uint8_t page1, uint8_t col0,
-			uint8_t col1)
-{
-	struct ssd1312_data *data = dev->data;
-
-	for (uint8_t page = page0; page <= page1; page++) {
-		uint8_t cmd[] = {
-			SSD1312_SET_PAGE_START | page,
-			SSD1312_SET_LOW_COL | (col0 & 0x0F),
-			SSD1312_SET_HIGH_COL | (col0 >> 4),
-		};
-
-		if (ssd1312_write_bus(dev, cmd, sizeof(cmd), true)) {
-			return -EIO;
-		}
-
-		if (ssd1312_write_bus(dev, &data->fb[page][col0], col1 - col0 + 1, false)) {
-			return -EIO;
-		}
-	}
-
-	return 0;
-}
-
 static int ssd1312_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			 const struct display_buffer_descriptor *desc, const void *buf)
 {
 	const struct ssd1312_config *config = dev->config;
-	struct ssd1312_data *data = dev->data;
-	const uint8_t *src = buf;
+	size_t buf_len;
 
 	if (IS_ENABLED(CONFIG_SSD1312_TEST_PATTERN)) {
 		return 0; /* keep the test pattern on screen */
@@ -261,45 +243,13 @@ static int ssd1312_write(const struct device *dev, const uint16_t x, const uint1
 		return -EINVAL;
 	}
 
-	if (desc->buf_size < (desc->width * desc->height / 8U)) {
+	buf_len = desc->width * desc->height / 8U;
+	if (desc->buf_size < buf_len) {
 		LOG_ERR("Buffer too small");
 		return -EINVAL;
 	}
 
-	/* LVGL gives vertical 8-pixel tiles: one byte = 8 pixels of one logical column x, bit 0 on top.
-	 * The controller wants one byte = 8 pixels of one controller column, i.e. 8 consecutive logical x
-	 * values for one logical y. Transpose pixel by pixel into the shadow buffer.
-	 */
-	for (uint16_t tile = 0; tile < desc->height / 8U; tile++) {
-		for (uint16_t cx = 0; cx < desc->width; cx++) {
-			uint8_t b = src[tile * desc->width + cx];
-			uint16_t row = ssd1312_row(x + cx);
-			uint8_t mask = BIT(row & 7);
-			uint8_t page = row >> 3;
-
-			for (uint8_t k = 0; k < 8; k++) {
-				uint16_t col = ssd1312_col(y + tile * 8U + k);
-
-				if (b & BIT(k)) {
-					data->fb[page][col] |= mask;
-				} else {
-					data->fb[page][col] &= (uint8_t)~mask;
-				}
-			}
-		}
-	}
-
-	/* Work out which controller pages and columns were touched, and send only those. */
-	uint16_t r_a = ssd1312_row(x);
-	uint16_t r_b = ssd1312_row(x + desc->width - 1);
-	uint16_t c_a = ssd1312_col(y);
-	uint16_t c_b = ssd1312_col(y + desc->height - 1);
-	uint8_t page0 = MIN(r_a, r_b) >> 3;
-	uint8_t page1 = MAX(r_a, r_b) >> 3;
-	uint8_t col0 = MIN(c_a, c_b);
-	uint8_t col1 = MAX(c_a, c_b);
-
-	return ssd1312_push(dev, page0, page1, col0, col1);
+	return ssd1312_write_window(dev, x, y, desc->width, desc->height, buf, buf_len);
 }
 
 static int ssd1312_read(const struct device *dev, const uint16_t x, const uint16_t y,
@@ -344,8 +294,7 @@ static int ssd1312_set_pixel_format(const struct device *dev, const enum display
 static int ssd1312_init_device(const struct device *dev)
 {
 	const struct ssd1312_config *config = dev->config;
-	struct ssd1312_data *data = dev->data;
-	uint8_t cmd[32];
+	uint8_t cmd[40];
 	size_t n = 0;
 
 	if (config->reset.port) {
@@ -360,14 +309,15 @@ static int ssd1312_init_device(const struct device *dev)
 	cmd[n++] = SSD1312_SET_CLOCK;
 	cmd[n++] = 0x80;
 	cmd[n++] = SSD1312_SET_MULTIPLEX;
-	cmd[n++] = SSD1312_ROWS - 1;
+	cmd[n++] = 63; /* 64 commons */
 	cmd[n++] = SSD1312_SET_DISPLAY_OFFSET;
 	cmd[n++] = 0x00;
 	cmd[n++] = SSD1312_SET_START_LINE;
-	cmd[n++] = SSD1312_SET_SEG_NORMAL;
-	cmd[n++] = SSD1312_SET_COM_NORMAL;
+	cmd[n++] = IS_ENABLED(CONFIG_SSD1312_FLIP_Y) ? SSD1312_SET_SEG_REMAP : SSD1312_SET_SEG_NORMAL;
+	cmd[n++] = IS_ENABLED(CONFIG_SSD1312_FLIP_X) ? SSD1312_SET_COM_FLIPPED
+						     : SSD1312_SET_COM_NORMAL;
 	cmd[n++] = SSD1312_SET_MEM_ADDR_MODE;
-	cmd[n++] = SSD1312_MEM_ADDR_PAGE;
+	cmd[n++] = SSD1312_MEM_ADDR_SEG_PAGE_H;
 	cmd[n++] = SSD1312_SET_PRECHARGE;
 	cmd[n++] = CONFIG_SSD1312_PRECHARGE;
 	cmd[n++] = SSD1312_SET_VCOMH;
@@ -393,14 +343,27 @@ static int ssd1312_init_device(const struct device *dev)
 		return -EIO;
 	}
 
-	/* Clear the controller RAM so it does not show random data at power-on. */
-	memset(data->fb, 0, sizeof(data->fb));
 #if CONFIG_SSD1312_TEST_PATTERN
+	struct ssd1312_data *data = dev->data;
+
 	ssd1312_draw_test_pattern(data);
-#endif
-	if (ssd1312_push(dev, 0, SSD1312_PAGES - 1, 0, SSD1312_COLS - 1)) {
+	if (ssd1312_write_window(dev, 0, 0, SSD1312_WIDTH, SSD1312_HEIGHT, data->fb,
+				 sizeof(data->fb))) {
 		return -EIO;
 	}
+#else
+	/* Clear the controller RAM so it does not show random data at power-on. */
+	static const uint8_t zeros[SSD1312_WIDTH];
+
+	if (ssd1312_write_window(dev, 0, 0, SSD1312_WIDTH, SSD1312_HEIGHT, zeros, 0)) {
+		return -EIO;
+	}
+	for (uint8_t page = 0; page < SSD1312_PAGES; page++) {
+		if (ssd1312_write_bus(dev, zeros, sizeof(zeros), false)) {
+			return -EIO;
+		}
+	}
+#endif
 
 	k_sleep(K_MSEC(20));
 
@@ -431,8 +394,10 @@ static int ssd1312_init(const struct device *dev)
 		return -EIO;
 	}
 
-	LOG_INF("SSD1312 %ux%u ready (ext VCC %d, internal IREF %d)", config->width, config->height,
-		IS_ENABLED(CONFIG_SSD1312_EXTERNAL_VCC), IS_ENABLED(CONFIG_SSD1312_INTERNAL_IREF));
+	LOG_INF("SSD1312 %ux%u ready (ext VCC %d, internal IREF %d, flip x %d y %d)", config->width,
+		config->height, IS_ENABLED(CONFIG_SSD1312_EXTERNAL_VCC),
+		IS_ENABLED(CONFIG_SSD1312_INTERNAL_IREF), IS_ENABLED(CONFIG_SSD1312_FLIP_X),
+		IS_ENABLED(CONFIG_SSD1312_FLIP_Y));
 
 	return 0;
 }

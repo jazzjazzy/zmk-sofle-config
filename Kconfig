@@ -32,19 +32,16 @@ config SSD1312_INTERNAL_IREF
 	  need the internal one.
 
 config SSD1312_FLIP_X
-	bool "Mirror the picture along the 64 pixel side"
-	help
-	  Maps logical x to controller row 63 - x.
+	bool "Mirror the picture left to right (COM scan direction, C8h)"
 
 config SSD1312_FLIP_Y
-	bool "Mirror the picture along the 128 pixel side"
-	help
-	  Maps logical y to controller column 127 - y.
+	bool "Mirror the picture top to bottom (SEG remap, A1h)"
 
 config SSD1312_TEST_PATTERN
 	bool "Draw a test pattern and ignore the display output (for finding the screen mapping)"
 	help
 	  Shows a border, rulers, corner squares and a letter F in normal video. Debug only.
+	  An upright F at the top left, with the long ruler ticks starting at the corner, means no flip.
 
 config SSD1312_CONTRAST
 	int "Contrast (0 to 255)"
