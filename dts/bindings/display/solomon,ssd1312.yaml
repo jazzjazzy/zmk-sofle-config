@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  SSD1312 OLED controller on an I2C bus, driving a 64x128 portrait panel
+  (for example the GME64128-02 module). Driver: drivers/display/ssd1312.c.
+  Set width = <64> and height = <128>.
+
+compatible: "solomon,ssd1312"
+
+include: [display-controller.yaml, i2c-device.yaml]
+
+properties:
+  reset-gpios:
+    type: phandle-array
+    description: RESET pin, active low. Leave out if it is not wired.
+
+  inversion-on:
+    type: boolean
+    description: Turn on display colour inversion.
+
+  ready-time-ms:
+    type: int
+    default: 10
+    description: Time from power-up until the controller accepts commands.

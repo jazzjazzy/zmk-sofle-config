@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config SSD1312
+	bool "SSD1312 64x128 portrait OLED driver (I2C)"
+	default y
+	depends on DT_HAS_SOLOMON_SSD1312_ENABLED
+	select I2C
+	help
+	  Driver for SSD1312 OLED modules such as the GME64128-02. See drivers/display/ssd1312.c.
+
+if SSD1312
+
+config SSD1312_EXTERNAL_VCC
+	bool "Panel voltage comes from an external booster (internal charge pump off)"
+	default y
+	help
+	  The GME64128-02 board carries its own booster circuit, so the chip's charge pump is
+	  switched off (8Dh 10h). Turn this off to use the chip's internal charge pump instead.
+
+config SSD1312_CHARGE_PUMP_LEVEL
+	hex "Charge pump command byte when the internal pump is used"
+	default 0x12
+	depends on !SSD1312_EXTERNAL_VCC
+	help
+	  0x12 = 7.5 V, 0x52 = 8.0 V, 0x72 = 9.0 V, 0x92 = 10.0 V.
+
+config SSD1312_INTERNAL_IREF
+	bool "Use the chip's internal current reference (ADh 50h)"
+	default y
+	help
+	  The SSD1312 resets to an EXTERNAL current reference resistor. Modules without that resistor
+	  need the internal one.
+
+config SSD1312_FLIP_X
+	bool "Mirror the picture along the 64 pixel side"
+	help
+	  Maps logical x to controller row 63 - x.
+
+config SSD1312_FLIP_Y
+	bool "Mirror the picture along the 128 pixel side"
+	help
+	  Maps logical y to controller column 127 - y.
+
+config SSD1312_CONTRAST
+	int "Contrast (0 to 255)"
+	range 0 255
+	default 128
+
+config SSD1312_PRECHARGE
+	hex "Pre-charge period byte (D9h)"
+	default 0x22
+
+endif # SSD1312
