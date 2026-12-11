@@ -25,17 +25,9 @@ include:
   # One-off: clears stored pairing/Bluetooth settings. Flash to a board, then flash the normal firmware.
   - board: nice_nano_v2
     shield: settings_reset
-  # SSD1312 1.3in screen: the default build above uses external VCC + internal IREF. These cover the other combinations.
+  # SSD1312 1.3in screen. The default right build uses external VCC + internal IREF.
+  # The test-pattern build draws a known picture so the screen mapping can be read from a photo.
   - board: nice_nano_v2
     shield: sofle_right
-    cmake-args: -DCONFIG_SSD1312_INTERNAL_IREF=n
-    artifact-name: sofle_right_v2_extvcc_irefext
-  - board: nice_nano_v2
-    shield: sofle_right
-    cmake-args: -DCONFIG_SSD1312_EXTERNAL_VCC=n
-    artifact-name: sofle_right_v3_pump_irefint
-  - board: nice_nano_v2
-    shield: sofle_right
-    cmake-args: "-DCONFIG_SSD1312_EXTERNAL_VCC=n -DCONFIG_SSD1312_INTERNAL_IREF=n"
-    artifact-name: sofle_right_v4_pump_irefext
-
+    cmake-args: -DCONFIG_SSD1312_TEST_PATTERN=y
+    artifact-name: sofle_right_testpattern

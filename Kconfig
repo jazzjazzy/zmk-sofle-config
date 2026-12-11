@@ -41,6 +41,11 @@ config SSD1312_FLIP_Y
 	help
 	  Maps logical y to controller column 127 - y.
 
+config SSD1312_TEST_PATTERN
+	bool "Draw a test pattern and ignore the display output (for finding the screen mapping)"
+	help
+	  Shows a border, rulers, corner squares and a letter F in normal video. Debug only.
+
 config SSD1312_CONTRAST
 	int "Contrast (0 to 255)"
 	range 0 255

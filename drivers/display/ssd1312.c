@@ -124,6 +124,87 @@ static inline uint16_t ssd1312_col(uint16_t ly)
 	return IS_ENABLED(CONFIG_SSD1312_FLIP_Y) ? (SSD1312_COLS - 1 - ly) : ly;
 }
 
+static inline void ssd1312_set_px(struct ssd1312_data *data, uint16_t lx, uint16_t ly, bool on)
+{
+	uint16_t row = ssd1312_row(lx);
+	uint16_t col = ssd1312_col(ly);
+	uint8_t mask = BIT(row & 7);
+
+	if (on) {
+		data->fb[row >> 3][col] |= mask;
+	} else {
+		data->fb[row >> 3][col] &= (uint8_t)~mask;
+	}
+}
+
+#if CONFIG_SSD1312_TEST_PATTERN
+/* Known picture, drawn in logical (portrait) coordinates through the same mapping as LVGL's output:
+ * border, rulers (long tick every 32, medium every 16, short every 8), a filled 10x10 square at the
+ * top right, a 4x4 square at the bottom left, a diagonal from the top left, and a letter F, scaled
+ * by 3, at the top left. If the controller maps the screen as assumed, the F reads upright.
+ */
+static const char test_glyph_f[7][6] = {"XXXXX", "X....", "XXXX.", "X....", "X....", "X....", "X...."};
+
+static void ssd1312_draw_test_pattern(struct ssd1312_data *data)
+{
+	memset(data->fb, 0, sizeof(data->fb));
+
+	for (uint16_t x = 0; x < SSD1312_WIDTH; x++) {
+		ssd1312_set_px(data, x, 0, true);
+		ssd1312_set_px(data, x, SSD1312_HEIGHT - 1, true);
+	}
+	for (uint16_t y = 0; y < SSD1312_HEIGHT; y++) {
+		ssd1312_set_px(data, 0, y, true);
+		ssd1312_set_px(data, SSD1312_WIDTH - 1, y, true);
+	}
+	/* ruler down the left edge */
+	for (uint16_t y = 0; y < SSD1312_HEIGHT; y += 8) {
+		uint16_t len = (y % 32 == 0) ? 10 : (y % 16 == 0) ? 6 : 3;
+
+		for (uint16_t t = 1; t <= len; t++) {
+			ssd1312_set_px(data, t, y, true);
+		}
+	}
+	/* ruler along the top edge */
+	for (uint16_t x = 0; x < SSD1312_WIDTH; x += 8) {
+		uint16_t len = (x % 32 == 0) ? 10 : (x % 16 == 0) ? 6 : 3;
+
+		for (uint16_t t = 1; t <= len; t++) {
+			ssd1312_set_px(data, x, t, true);
+		}
+	}
+	/* filled 10x10 square at the top right */
+	for (uint16_t y = 14; y < 24; y++) {
+		for (uint16_t x = 50; x < 60; x++) {
+			ssd1312_set_px(data, x, y, true);
+		}
+	}
+	/* 4x4 square at the bottom left */
+	for (uint16_t y = 120; y < 124; y++) {
+		for (uint16_t x = 3; x < 7; x++) {
+			ssd1312_set_px(data, x, y, true);
+		}
+	}
+	/* diagonal */
+	for (uint16_t i = 0; i < SSD1312_WIDTH; i++) {
+		ssd1312_set_px(data, i, 60 + i, true);
+	}
+	/* letter F, 3x scale, at (14, 30) */
+	for (uint16_t gy = 0; gy < 7; gy++) {
+		for (uint16_t gx = 0; gx < 5; gx++) {
+			if (test_glyph_f[gy][gx] != 'X') {
+				continue;
+			}
+			for (uint16_t dy = 0; dy < 3; dy++) {
+				for (uint16_t dx = 0; dx < 3; dx++) {
+					ssd1312_set_px(data, 14 + gx * 3 + dx, 30 + gy * 3 + dy, true);
+				}
+			}
+		}
+	}
+}
+#endif /* CONFIG_SSD1312_TEST_PATTERN */
+
 /* Send controller pages [page0, page1], columns [col0, col1], from the shadow buffer. */
 static int ssd1312_push(const struct device *dev, uint8_t page0, uint8_t page1, uint8_t col0,
 			uint8_t col1)
@@ -155,6 +236,10 @@ static int ssd1312_write(const struct device *dev, const uint16_t x, const uint1
 	const struct ssd1312_config *config = dev->config;
 	struct ssd1312_data *data = dev->data;
 	const uint8_t *src = buf;
+
+	if (IS_ENABLED(CONFIG_SSD1312_TEST_PATTERN)) {
+		return 0; /* keep the test pattern on screen */
+	}
 
 	if (buf == NULL || desc->width == 0U || desc->height == 0U) {
 		LOG_ERR("Display buffer is not available");
@@ -300,7 +385,9 @@ static int ssd1312_init_device(const struct device *dev)
 	cmd[n++] = CONFIG_SSD1312_CHARGE_PUMP_LEVEL;
 #endif
 	cmd[n++] = SSD1312_ENTIRE_DISPLAY_FOLLOWS_RAM;
-	cmd[n++] = config->color_inversion ? SSD1312_SET_REVERSE_DISPLAY : SSD1312_SET_NORMAL_DISPLAY;
+	cmd[n++] = (config->color_inversion && !IS_ENABLED(CONFIG_SSD1312_TEST_PATTERN))
+			   ? SSD1312_SET_REVERSE_DISPLAY
+			   : SSD1312_SET_NORMAL_DISPLAY;
 
 	if (ssd1312_write_bus(dev, cmd, n, true)) {
 		return -EIO;
@@ -308,6 +395,9 @@ static int ssd1312_init_device(const struct device *dev)
 
 	/* Clear the controller RAM so it does not show random data at power-on. */
 	memset(data->fb, 0, sizeof(data->fb));
+#if CONFIG_SSD1312_TEST_PATTERN
+	ssd1312_draw_test_pattern(data);
+#endif
 	if (ssd1312_push(dev, 0, SSD1312_PAGES - 1, 0, SSD1312_COLS - 1)) {
 		return -EIO;
 	}
