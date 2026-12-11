@@ -49,6 +49,16 @@ config SSD1312_POWER_CYCLE
 	  Drives the nice!nano's external-power pin (P0.13) low for one second, then high, before
 	  starting the display. Without it the OLED keeps its old memory and settings across reflashes.
 
+config SSD1312_CMD_TEST
+	bool "Flash the whole panel once a second (A5h / A4h) to prove the chip takes commands"
+	help
+	  Debug only.
+
+config SSD1312_I2C_SCAN
+	bool "Scan the I2C bus at start-up and log which addresses answer"
+	help
+	  Debug only. Needs USB logging to read the result.
+
 config SSD1312_TEST_PATTERN
 	bool "Draw a test pattern and ignore the display output (for finding the screen mapping)"
 	help

@@ -44,3 +44,11 @@ include:
     shield: sofle_right
     snippet: zmk-usb-logging
     artifact-name: sofle_right_logging
+  # Proves whether the chip takes commands after the power cycle: flashes the whole panel once a second,
+  # and logs which I2C addresses answer.
+  - board: nice_nano_v2
+    shield: sofle_right
+    snippet: zmk-usb-logging
+    cmake-args: "-DCONFIG_SSD1312_CMD_TEST=y -DCONFIG_SSD1312_I2C_SCAN=y"
+    artifact-name: sofle_right_cmdtest
+

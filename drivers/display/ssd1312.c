@@ -34,6 +34,7 @@ LOG_MODULE_REGISTER(ssd1312, CONFIG_DISPLAY_LOG_LEVEL);
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/printk.h>
 
 /* I2C control bytes */
 #define SSD1312_CONTROL_ALL_BYTES_CMD  0x00
@@ -94,6 +95,8 @@ struct ssd1312_data {
 	bool last_cmd;
 	uint8_t stage; /* 0 not started, 1 commands, 2 clearing/test pattern, 3 display on */
 	uint8_t reports;
+	struct k_work_delayable cmdtest_work;
+	bool cmdtest_on;
 #if CONFIG_SSD1312_COM_PAGE_H
 	/* COM-Page H mode: row-major, one byte = 8 pixels across the 64 side, 128 rows x 8 bytes. */
 	uint8_t fb[SSD1312_HEIGHT][SSD1312_WIDTH / 8];
@@ -143,6 +146,22 @@ static void ssd1312_report(struct k_work *work)
 		k_work_reschedule(&data->report_work, K_SECONDS(10));
 	}
 }
+
+#if CONFIG_SSD1312_CMD_TEST
+/* Flash the whole panel: A5h lights every pixel whatever the RAM holds, A4h goes back to the RAM.
+ * If the screen flashes white once a second, the chip is taking commands.
+ */
+static void ssd1312_cmdtest(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct ssd1312_data *data = CONTAINER_OF(dwork, struct ssd1312_data, cmdtest_work);
+	uint8_t cmd[] = {data->cmdtest_on ? SSD1312_ENTIRE_DISPLAY_FOLLOWS_RAM : 0xA5};
+
+	data->cmdtest_on = !data->cmdtest_on;
+	ssd1312_write_bus(data->dev, cmd, sizeof(cmd), true);
+	k_work_reschedule(&data->cmdtest_work, K_SECONDS(1));
+}
+#endif
 
 static inline void data_stage(const struct device *dev, uint8_t stage)
 {
@@ -470,6 +489,15 @@ static int ssd1312_init_device(const struct device *dev)
 	k_sleep(K_MSEC(20));
 	data_stage(dev, 3);
 
+#if CONFIG_SSD1312_CMD_TEST
+	{
+		struct ssd1312_data *d = dev->data;
+
+		k_work_init_delayable(&d->cmdtest_work, ssd1312_cmdtest);
+		k_work_schedule(&d->cmdtest_work, K_SECONDS(2));
+	}
+#endif
+
 	return ssd1312_resume(dev);
 }
 
@@ -495,7 +523,7 @@ static int ssd1312_init(const struct device *dev)
 		    gpio_pin_configure_dt(&oled_power, GPIO_OUTPUT_INACTIVE) == 0) {
 			k_sleep(K_MSEC(1000));
 			gpio_pin_set_dt(&oled_power, 1);
-			k_sleep(K_MSEC(200));
+			k_sleep(K_MSEC(500));
 			LOG_ERR("SSD1312: OLED power rail cycled");
 		} else {
 			LOG_ERR("SSD1312: could not cycle the OLED power rail");
@@ -509,6 +537,24 @@ static int ssd1312_init(const struct device *dev)
 		LOG_ERR("I2C bus %s not ready", config->bus.bus->name);
 		return -EINVAL;
 	}
+
+#if CONFIG_SSD1312_I2C_SCAN
+	{
+		/* Probe every address with a harmless NOP command and log which ones answer. */
+		char found[96] = "";
+		size_t pos = 0;
+
+		for (uint16_t addr = 0x08; addr <= 0x77; addr++) {
+			uint8_t nop[] = {SSD1312_CONTROL_ALL_BYTES_CMD, 0xE3};
+
+			if (i2c_write(config->bus.bus, nop, sizeof(nop), addr) == 0 &&
+			    pos < sizeof(found) - 6) {
+				pos += snprintk(found + pos, sizeof(found) - pos, "0x%02x ", addr);
+			}
+		}
+		LOG_ERR("SSD1312: I2C addresses that answer: %s", pos ? found : "none");
+	}
+#endif
 
 	if (config->reset.port) {
 		int ret = gpio_pin_configure_dt(&config->reset, GPIO_OUTPUT_INACTIVE);
