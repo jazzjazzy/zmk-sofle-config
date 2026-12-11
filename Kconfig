@@ -24,6 +24,14 @@ config SSD1312_COLUMN_OFFSET
 	help
 	  u8g2 uses 0 for SH1107 64x128; some 64x128 panels need 32.
 
+config SSD1312_ROTATE_180
+	bool "Turn the picture upside down (software)"
+	default y
+	help
+	  Measured on the GME64128-02: with A0h/C0h the picture is upside down when the ribbon end of
+	  the module is at the top. This turns it the right way up without moving it off the visible
+	  columns.
+
 config SSD1312_SEG_REMAP
 	bool "Segment remap (A1h instead of A0h): mirrors left to right"
 

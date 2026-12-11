@@ -170,14 +170,38 @@ static int oled_send_run(const struct device *dev, uint8_t page, uint8_t col, co
 	return oled_write_bus(dev, buf, n, false) ? -EIO : 0;
 }
 
+static inline uint8_t oled_reverse_bits(uint8_t b)
+{
+	b = (uint8_t)((b & 0xF0) >> 4 | (b & 0x0F) << 4);
+	b = (uint8_t)((b & 0xCC) >> 2 | (b & 0x33) << 2);
+	b = (uint8_t)((b & 0xAA) >> 1 | (b & 0x55) << 1);
+	return b;
+}
+
 /* Write a window of LVGL vertical tiles: one byte = 8 pixels down, bit 0 on top.
  * x, w in pixels (0..63); y, h in pixels, multiples of 8.
+ *
+ * With CONFIG_SSD1312_ROTATE_180 the picture is turned in software: page 15 - p, columns in
+ * reverse order, and the 8 pixels in each byte upside down. Measured 11/12/2026: with A0h/C0h and
+ * no rotation the picture is upside down when the module's ribbon end is at the top.
  */
 static int oled_write_tiles(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
 			    uint16_t h, const uint8_t *buf)
 {
+	uint8_t tmp[OLED_WIDTH];
+
 	for (uint16_t t = 0; t < h / 8U; t++) {
-		if (oled_send_run(dev, (y / 8U) + t, x, buf + t * w, w)) {
+		const uint8_t *row = buf + t * w;
+		uint8_t page = (y / 8U) + t;
+
+		if (IS_ENABLED(CONFIG_SSD1312_ROTATE_180)) {
+			for (uint16_t i = 0; i < w; i++) {
+				tmp[w - 1U - i] = oled_reverse_bits(row[i]);
+			}
+			if (oled_send_run(dev, OLED_PAGES - 1U - page, OLED_WIDTH - (x + w), tmp, w)) {
+				return -EIO;
+			}
+		} else if (oled_send_run(dev, page, x, row, w)) {
 			return -EIO;
 		}
 	}
