@@ -32,15 +32,13 @@ config SSD1312_INTERNAL_IREF
 	  need the internal one.
 
 config SSD1312_FLIP_X
-	bool "Mirror the picture left to right (COM scan direction, C8h)"
+	bool "Mirror the picture left to right (done in software)"
 
 config SSD1312_FLIP_Y
-	bool "Mirror the picture top to bottom (SEG remap, A1h)"
+	bool "Mirror each half of the picture top to bottom (COM scan direction, C8h)"
 
-config SSD1312_COM_PAGE_H
-	bool "Use COM-Page H addressing (20h 01h) instead of SEG-Page H (20h 09h)"
-	help
-	  Row-major mode. Try this if SEG-Page H only fills half the screen.
+config SSD1312_SWAP_HALVES
+	bool "Memory columns 0..63 drive the top half instead of the bottom half"
 
 config SSD1312_POWER_CYCLE
 	bool "Cut and restore the OLED power rail at boot (true power-on reset)"
@@ -49,32 +47,12 @@ config SSD1312_POWER_CYCLE
 	  Drives the nice!nano's external-power pin (P0.13) low for one second, then high, before
 	  starting the display. Without it the OLED keeps its old memory and settings across reflashes.
 
-config SSD1312_CMD_TEST
-	bool "Flash the whole panel once a second (A5h / A4h) to prove the chip takes commands"
-	help
-	  Debug only.
-
-config SSD1312_I2C_SCAN
-	bool "Scan the I2C bus at start-up and log which addresses answer"
-	help
-	  Debug only. Needs USB logging to read the result.
-
-config SSD1312_RAM_TEST
-	bool "Write a fixed cross into RAM with one addressing mode, to see which mode works"
-	help
-	  Debug only. Ignores the display output and keeps the picture on screen.
-
-config SSD1312_RAM_TEST_MODE
-	int "Addressing mode for the RAM test: 0 page, 1 COM-Page H, 2 SEG-Page H"
-	range 0 2
-	default 0
-	depends on SSD1312_RAM_TEST
-
 config SSD1312_TEST_PATTERN
-	bool "Draw a test pattern and ignore the display output (for finding the screen mapping)"
+	bool "Draw a test pattern and ignore the display output (for finding the screen orientation)"
 	help
 	  Shows a border, rulers, corner squares and a letter F in normal video. Debug only.
-	  An upright F at the top left, with the long ruler ticks starting at the corner, means no flip.
+	  An upright F near the top left, with the long ruler ticks starting at that corner, means no
+	  flip is needed.
 
 config SSD1312_CONTRAST
 	int "Contrast (0 to 255)"
