@@ -242,74 +242,33 @@ static int ssd1312_push_rows(const struct device *dev, uint16_t row0, uint16_t r
 #endif /* CONFIG_SSD1312_COM_PAGE_H */
 
 #if CONFIG_SSD1312_TEST_PATTERN
-static inline void test_px(struct ssd1312_data *data, uint16_t x, uint16_t y)
-{
-#if CONFIG_SSD1312_COM_PAGE_H
-	data->fb[y][x >> 3] |= BIT(x & 7);
-#else
-	data->fb[(y / 8) * SSD1312_WIDTH + x] |= BIT(y & 7);
-#endif
-}
-
-/* Known picture in logical (portrait) coordinates, x 0..63 to the right, y 0..127 down:
- * border; rulers (long tick every 32, medium every 16, short every 8) down the left edge and along
- * the top edge; a filled 10x10 square at the top right; a 4x4 square at the bottom left; a diagonal
- * from (0,60); and a letter F, scaled by 3, near the top left. An upright F at the top left with
- * the long ruler ticks starting at the corner means no flip is needed.
+/* Bar chart, to see which memory page ends up on which screen rows.
+ *
+ * SEG-Page H mode: 16 pages of 64 bytes. Page p gets a bar of 4 * (p + 1) bytes, every byte 0xFF
+ * (8 pixels lit), and a single lit pixel (0x01) in every other byte so the page boundaries show as
+ * thin lines. On screen: 16 bars, one per 8-pixel band, each 4 pixels longer than the one before.
+ *
+ * COM-Page H mode: 128 rows of 8 bytes. Row r lights bytes 0..(r / 16), so the screen shows a
+ * staircase with a step every 16 rows.
+ *
+ * What to look for: which bands show a bar, which end the bars start from, which direction they get
+ * longer in, and which bands stay as power-up noise (pages that never arrive).
  */
-static const char test_glyph_f[7][6] = {"XXXXX", "X....", "XXXX.", "X....", "X....", "X....", "X...."};
-
 static void ssd1312_draw_test_pattern(struct ssd1312_data *data)
 {
-	memset(data->fb, 0, sizeof(data->fb));
-
-	for (uint16_t x = 0; x < SSD1312_WIDTH; x++) {
-		test_px(data, x, 0);
-		test_px(data, x, SSD1312_HEIGHT - 1);
-	}
-	for (uint16_t y = 0; y < SSD1312_HEIGHT; y++) {
-		test_px(data, 0, y);
-		test_px(data, SSD1312_WIDTH - 1, y);
-	}
-	for (uint16_t y = 0; y < SSD1312_HEIGHT; y += 8) {
-		uint16_t len = (y % 32 == 0) ? 10 : (y % 16 == 0) ? 6 : 3;
-
-		for (uint16_t t = 1; t <= len; t++) {
-			test_px(data, t, y);
+#if CONFIG_SSD1312_COM_PAGE_H
+	for (uint16_t r = 0; r < SSD1312_HEIGHT; r++) {
+		for (uint8_t q = 0; q < SSD1312_WIDTH / 8; q++) {
+			data->fb[r][q] = (q <= r / 16) ? 0xFF : 0x00;
 		}
 	}
-	for (uint16_t x = 0; x < SSD1312_WIDTH; x += 8) {
-		uint16_t len = (x % 32 == 0) ? 10 : (x % 16 == 0) ? 6 : 3;
-
-		for (uint16_t t = 1; t <= len; t++) {
-			test_px(data, x, t);
+#else
+	for (uint8_t page = 0; page < SSD1312_PAGES; page++) {
+		for (uint8_t c = 0; c < SSD1312_WIDTH; c++) {
+			data->fb[page * SSD1312_WIDTH + c] = (c < 4 * (page + 1)) ? 0xFF : 0x01;
 		}
 	}
-	for (uint16_t y = 14; y < 24; y++) {
-		for (uint16_t x = 50; x < 60; x++) {
-			test_px(data, x, y);
-		}
-	}
-	for (uint16_t y = 120; y < 124; y++) {
-		for (uint16_t x = 3; x < 7; x++) {
-			test_px(data, x, y);
-		}
-	}
-	for (uint16_t i = 0; i < SSD1312_WIDTH; i++) {
-		test_px(data, i, 60 + i);
-	}
-	for (uint16_t gy = 0; gy < 7; gy++) {
-		for (uint16_t gx = 0; gx < 5; gx++) {
-			if (test_glyph_f[gy][gx] != 'X') {
-				continue;
-			}
-			for (uint16_t dy = 0; dy < 3; dy++) {
-				for (uint16_t dx = 0; dx < 3; dx++) {
-					test_px(data, 14 + gx * 3 + dx, 30 + gy * 3 + dy);
-				}
-			}
-		}
-	}
+#endif
 }
 #endif /* CONFIG_SSD1312_TEST_PATTERN */
 
@@ -522,6 +481,27 @@ static int ssd1312_init(const struct device *dev)
 	data->dev = dev;
 	k_work_init_delayable(&data->report_work, ssd1312_report);
 	k_work_schedule(&data->report_work, K_SECONDS(3));
+
+#if CONFIG_SSD1312_POWER_CYCLE && DT_HAS_COMPAT_STATUS_OKAY(zmk_ext_power_generic)
+	/* The OLED hangs off the nice!nano's switched VCC pin, which stays powered across a reflash (and
+	 * with a battery fitted, across unplugging the USB cable), so the OLED keeps its memory and
+	 * settings. Cut the rail for a second and restore it, for a true power-on reset every boot.
+	 */
+	{
+		static const struct gpio_dt_spec oled_power = GPIO_DT_SPEC_GET_BY_IDX(
+			DT_COMPAT_GET_ANY_STATUS_OKAY(zmk_ext_power_generic), control_gpios, 0);
+
+		if (gpio_is_ready_dt(&oled_power) &&
+		    gpio_pin_configure_dt(&oled_power, GPIO_OUTPUT_INACTIVE) == 0) {
+			k_sleep(K_MSEC(1000));
+			gpio_pin_set_dt(&oled_power, 1);
+			k_sleep(K_MSEC(200));
+			LOG_ERR("SSD1312: OLED power rail cycled");
+		} else {
+			LOG_ERR("SSD1312: could not cycle the OLED power rail");
+		}
+	}
+#endif
 
 	k_sleep(K_TIMEOUT_ABS_MS(config->ready_time_ms));
 

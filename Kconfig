@@ -42,6 +42,13 @@ config SSD1312_COM_PAGE_H
 	help
 	  Row-major mode. Try this if SEG-Page H only fills half the screen.
 
+config SSD1312_POWER_CYCLE
+	bool "Cut and restore the OLED power rail at boot (true power-on reset)"
+	default y
+	help
+	  Drives the nice!nano's external-power pin (P0.13) low for one second, then high, before
+	  starting the display. Without it the OLED keeps its old memory and settings across reflashes.
+
 config SSD1312_TEST_PATTERN
 	bool "Draw a test pattern and ignore the display output (for finding the screen mapping)"
 	help
