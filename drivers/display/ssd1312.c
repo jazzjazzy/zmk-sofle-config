@@ -291,14 +291,93 @@ static void ssd1312_draw_test_pattern(struct ssd1312_data *data)
 }
 #endif /* CONFIG_SSD1312_TEST_PATTERN */
 
+#if CONFIG_SSD1312_RAM_TEST
+/* Write the same picture into RAM using one addressing mode, to see which mode this chip accepts.
+ * In controller terms (page = 8 COM lines, column = SEG line): everything dark, except COM-page 3
+ * (COM 24..31) lit along its whole length, and SEG lines 0..15 lit across every COM. On the
+ * portrait screen that is a lit 8-pixel stripe down the long side and a lit band across one end.
+ *   mode 0: page addressing (20h 02h), B0h+page, column 0, 128 bytes per page
+ *   mode 1: COM-Page H (20h 01h), rows (SEG) 0..127, pages 0..7, page advances first
+ *   mode 2: SEG-Page H (20h 09h), columns (COM) 0..63, pages (SEG/8) 0..15, column advances first
+ */
+static inline uint8_t ramtest_com_byte(uint8_t page, uint8_t seg)
+{
+	return (page == 3 || seg < 16) ? 0xFF : 0x00;
+}
+
+static int ssd1312_ram_test(const struct device *dev)
+{
+	uint8_t buf[SSD1312_CHUNK];
+	size_t n = 0;
+
+#if CONFIG_SSD1312_RAM_TEST_MODE == 0
+	uint8_t mode[] = {SSD1312_SET_MEM_ADDR_MODE, 0x02};
+
+	if (ssd1312_write_bus(dev, mode, sizeof(mode), true)) {
+		return -EIO;
+	}
+	for (uint8_t page = 0; page < 8; page++) {
+		uint8_t pos[] = {0xB0 | page, 0x00, 0x10};
+
+		if (ssd1312_write_bus(dev, pos, sizeof(pos), true)) {
+			return -EIO;
+		}
+		for (uint8_t half = 0; half < 2; half++) {
+			for (uint8_t i = 0; i < 64; i++) {
+				buf[i] = ramtest_com_byte(page, half * 64 + i);
+			}
+			if (ssd1312_write_bus(dev, buf, 64, false)) {
+				return -EIO;
+			}
+		}
+	}
+#elif CONFIG_SSD1312_RAM_TEST_MODE == 1
+	uint8_t win[] = {SSD1312_SET_MEM_ADDR_MODE, 0x01, SSD1312_SET_COLUMN_ADDR, 0, 127,
+			 SSD1312_SET_PAGE_ADDR, 0, 7};
+
+	if (ssd1312_write_bus(dev, win, sizeof(win), true)) {
+		return -EIO;
+	}
+	for (uint8_t seg = 0; seg < 128; seg++) {
+		for (uint8_t page = 0; page < 8; page++) {
+			buf[n++] = ramtest_com_byte(page, seg);
+			if (n == sizeof(buf)) {
+				if (ssd1312_write_bus(dev, buf, n, false)) {
+					return -EIO;
+				}
+				n = 0;
+			}
+		}
+	}
+#else
+	uint8_t win[] = {SSD1312_SET_MEM_ADDR_MODE, 0x09, SSD1312_SET_COLUMN_ADDR, 0, 63,
+			 SSD1312_SET_PAGE_ADDR, 0, 15};
+
+	if (ssd1312_write_bus(dev, win, sizeof(win), true)) {
+		return -EIO;
+	}
+	for (uint8_t segpage = 0; segpage < 16; segpage++) {
+		for (uint8_t com = 0; com < 64; com++) {
+			buf[com] = ((com >= 24 && com < 32) || segpage < 2) ? 0xFF : 0x00;
+		}
+		if (ssd1312_write_bus(dev, buf, 64, false)) {
+			return -EIO;
+		}
+	}
+#endif
+	ARG_UNUSED(n);
+	return 0;
+}
+#endif /* CONFIG_SSD1312_RAM_TEST */
+
 static int ssd1312_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			 const struct display_buffer_descriptor *desc, const void *buf)
 {
 	const struct ssd1312_config *config = dev->config;
 	size_t buf_len;
 
-	if (IS_ENABLED(CONFIG_SSD1312_TEST_PATTERN)) {
-		return 0; /* keep the test pattern on screen */
+	if (IS_ENABLED(CONFIG_SSD1312_TEST_PATTERN) || IS_ENABLED(CONFIG_SSD1312_RAM_TEST)) {
+		return 0; /* keep the test picture on screen */
 	}
 
 	if (buf == NULL || desc->width == 0U || desc->height == 0U) {
@@ -444,7 +523,8 @@ static int ssd1312_init_device(const struct device *dev)
 	cmd[n++] = CONFIG_SSD1312_CHARGE_PUMP_LEVEL;
 #endif
 	cmd[n++] = SSD1312_ENTIRE_DISPLAY_FOLLOWS_RAM;
-	cmd[n++] = (config->color_inversion && !IS_ENABLED(CONFIG_SSD1312_TEST_PATTERN))
+	cmd[n++] = (config->color_inversion && !IS_ENABLED(CONFIG_SSD1312_TEST_PATTERN) &&
+		    !IS_ENABLED(CONFIG_SSD1312_RAM_TEST))
 			   ? SSD1312_SET_REVERSE_DISPLAY
 			   : SSD1312_SET_NORMAL_DISPLAY;
 
@@ -454,7 +534,11 @@ static int ssd1312_init_device(const struct device *dev)
 
 	data_stage(dev, 2);
 
-#if CONFIG_SSD1312_COM_PAGE_H
+#if CONFIG_SSD1312_RAM_TEST
+	if (ssd1312_ram_test(dev)) {
+		return -EIO;
+	}
+#elif CONFIG_SSD1312_COM_PAGE_H
 	struct ssd1312_data *data = dev->data;
 
 	memset(data->fb, 0, sizeof(data->fb));

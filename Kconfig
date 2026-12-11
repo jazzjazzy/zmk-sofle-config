@@ -59,6 +59,17 @@ config SSD1312_I2C_SCAN
 	help
 	  Debug only. Needs USB logging to read the result.
 
+config SSD1312_RAM_TEST
+	bool "Write a fixed cross into RAM with one addressing mode, to see which mode works"
+	help
+	  Debug only. Ignores the display output and keeps the picture on screen.
+
+config SSD1312_RAM_TEST_MODE
+	int "Addressing mode for the RAM test: 0 page, 1 COM-Page H, 2 SEG-Page H"
+	range 0 2
+	default 0
+	depends on SSD1312_RAM_TEST
+
 config SSD1312_TEST_PATTERN
 	bool "Draw a test pattern and ignore the display output (for finding the screen mapping)"
 	help
