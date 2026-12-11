@@ -25,12 +25,20 @@ include:
   # One-off: clears stored pairing/Bluetooth settings. Flash to a board, then flash the normal firmware.
   - board: nice_nano_v2
     shield: settings_reset
-  # SSD1312 1.3in screen (page addressing, folded panel). The plain sofle_right build above is the real
-  # status screen. The test pattern draws a known picture to check orientation; logging adds the USB log.
+  # 1.3in GME64128-02 screen (SH1107 setup from u8g2). The plain sofle_right build above is the real status
+  # screen with column offset 0. Test patterns check orientation; the _col32 builds use column offset 32.
   - board: nice_nano_v2
     shield: sofle_right
     cmake-args: -DCONFIG_SSD1312_TEST_PATTERN=y
     artifact-name: sofle_right_testpattern
+  - board: nice_nano_v2
+    shield: sofle_right
+    cmake-args: "-DCONFIG_SSD1312_TEST_PATTERN=y -DCONFIG_SSD1312_COLUMN_OFFSET=32"
+    artifact-name: sofle_right_testpattern_col32
+  - board: nice_nano_v2
+    shield: sofle_right
+    cmake-args: -DCONFIG_SSD1312_COLUMN_OFFSET=32
+    artifact-name: sofle_right_status_col32
   - board: nice_nano_v2
     shield: sofle_right
     snippet: zmk-usb-logging
