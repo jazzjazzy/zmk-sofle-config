@@ -5,7 +5,8 @@
  * Copyright (c) 2020 The ZMK Contributors, SPDX-License-Identifier: MIT), changed for a narrow
  * screen: the connection icon (output status on the left half, peripheral status on the right
  * half) moves down by CONFIG_SOFLE_STATUS_ICON_Y pixels so it no longer sits on top of the battery
- * percentage. Battery stays top right, layer name stays bottom left.
+ * percentage. Battery stays top right, layer name stays bottom left. With CONFIG_SOFLE_BONGO_CAT a
+ * Bongo Cat sits just above the layer name and slaps the desk with alternating paws as you type.
  *
  * Used when CONFIG_ZMK_DISPLAY_STATUS_SCREEN_CUSTOM=y (config/sofle.conf). This file is the place to
  * start for a different layout later.
@@ -17,6 +18,10 @@
 #include <zmk/display/widgets/layer_status.h>
 #include <zmk/display/widgets/wpm_status.h>
 #include <zmk/display/status_screen.h>
+
+#if IS_ENABLED(CONFIG_SOFLE_BONGO_CAT)
+#include "bongo_cat.h"
+#endif
 
 #if IS_ENABLED(CONFIG_ZMK_WIDGET_BATTERY_STATUS)
 static struct zmk_widget_battery_status battery_status_widget;
@@ -64,6 +69,12 @@ lv_obj_t *zmk_display_status_screen() {
     lv_obj_set_style_text_font(zmk_widget_layer_status_obj(&layer_status_widget),
                                lv_theme_get_font_small(screen), LV_PART_MAIN);
     lv_obj_align(zmk_widget_layer_status_obj(&layer_status_widget), LV_ALIGN_BOTTOM_LEFT, 0, 0);
+#endif
+
+#if IS_ENABLED(CONFIG_SOFLE_BONGO_CAT)
+    /* Bongo Cat, centred, sitting just above the layer name at the bottom */
+    lv_obj_align(sofle_bongo_cat_create(screen), LV_ALIGN_BOTTOM_MID, 0,
+                 -CONFIG_SOFLE_BONGO_CAT_BOTTOM);
 #endif
 
 #if IS_ENABLED(CONFIG_ZMK_WIDGET_WPM_STATUS)

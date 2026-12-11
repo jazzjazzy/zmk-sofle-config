@@ -9,6 +9,7 @@ endif()
 if(CONFIG_SOFLE_STATUS_SCREEN)
   zephyr_library_named(sofle_status_screen)
   zephyr_library_sources(src/status_screen.c)
+  zephyr_library_sources_ifdef(CONFIG_SOFLE_BONGO_CAT src/bongo_cat.c src/bongo_cat_art.c)
   # ZMK's own headers (zmk/display/widgets/...), from the ZMK app being built.
   zephyr_library_include_directories(${APPLICATION_SOURCE_DIR}/include)
 endif()

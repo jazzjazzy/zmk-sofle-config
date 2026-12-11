@@ -87,3 +87,16 @@ config SOFLE_STATUS_ICON_Y
 	int "How far down the connection icon sits, in pixels"
 	default 40
 	depends on SOFLE_STATUS_SCREEN
+
+config SOFLE_BONGO_CAT
+	bool "Bongo Cat on the status screen: a paw slaps the desk on every key press"
+	default y
+	depends on SOFLE_STATUS_SCREEN
+	select LV_USE_IMG
+	help
+	  src/bongo_cat.c, frames from tools/bongo_cat_art.py.
+
+config SOFLE_BONGO_CAT_BOTTOM
+	int "How far above the bottom of the screen the cat sits, in pixels"
+	default 18
+	depends on SOFLE_BONGO_CAT
