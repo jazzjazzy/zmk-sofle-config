@@ -25,21 +25,22 @@ include:
   # One-off: clears stored pairing/Bluetooth settings. Flash to a board, then flash the normal firmware.
   - board: nice_nano_v2
     shield: settings_reset
-  # SSD1312 1.3in screen. The plain sofle_right build above is the real status screen (no mirroring).
-  # Test pattern draws a known picture; the flip variants mirror the real status screen.
+  # SSD1312 1.3in screen. The plain sofle_right build above is the real status screen in SEG-Page H mode.
+  # The test patterns draw a known picture. The com_* builds use COM-Page H mode instead.
   - board: nice_nano_v2
     shield: sofle_right
     cmake-args: -DCONFIG_SSD1312_TEST_PATTERN=y
-    artifact-name: sofle_right_testpattern
+    artifact-name: sofle_right_seg_testpattern
   - board: nice_nano_v2
     shield: sofle_right
-    cmake-args: -DCONFIG_SSD1312_FLIP_X=y
-    artifact-name: sofle_right_flipx
+    cmake-args: -DCONFIG_SSD1312_COM_PAGE_H=y
+    artifact-name: sofle_right_com_status
   - board: nice_nano_v2
     shield: sofle_right
-    cmake-args: -DCONFIG_SSD1312_FLIP_Y=y
-    artifact-name: sofle_right_flipy
+    cmake-args: "-DCONFIG_SSD1312_COM_PAGE_H=y -DCONFIG_SSD1312_TEST_PATTERN=y"
+    artifact-name: sofle_right_com_testpattern
+  # Same as the plain sofle_right build, plus USB logging: reports I2C write counts and the first failure.
   - board: nice_nano_v2
     shield: sofle_right
-    cmake-args: "-DCONFIG_SSD1312_FLIP_X=y -DCONFIG_SSD1312_FLIP_Y=y"
-    artifact-name: sofle_right_flipxy
+    snippet: zmk-usb-logging
+    artifact-name: sofle_right_logging

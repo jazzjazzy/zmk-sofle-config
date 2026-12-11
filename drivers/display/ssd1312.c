@@ -16,6 +16,9 @@
  *  - The reset state selects an EXTERNAL current reference (IREF). Modules without an IREF
  *    resistor need the internal one selected with ADh 50h.
  *
+ * CONFIG_SSD1312_COM_PAGE_H switches to the chip's other horizontal mode (20h 01h, row-major bytes),
+ * in case SEG-Page H (20h 09h) is not honoured by this chip revision.
+ *
  * CONFIG_SSD1312_FLIP_X mirrors left-right (COM scan direction), CONFIG_SSD1312_FLIP_Y mirrors
  * top-bottom (SEG remap).
  */
@@ -45,6 +48,7 @@ LOG_MODULE_REGISTER(ssd1312, CONFIG_DISPLAY_LOG_LEVEL);
 #define SSD1312_DISPLAY_ON                 0xAF
 #define SSD1312_SET_MEM_ADDR_MODE          0x20
 #define SSD1312_MEM_ADDR_SEG_PAGE_H        0x09 /* A[3]=1, A[1:0]=01b */
+#define SSD1312_MEM_ADDR_COM_PAGE_H        0x01 /* A[3]=0, A[1:0]=01b */
 #define SSD1312_SET_COLUMN_ADDR            0x21 /* SEG-Page H mode: columns 0..63 (COM direction) */
 #define SSD1312_SET_PAGE_ADDR              0x22 /* SEG-Page H mode: pages 0..15 (8 SEG each) */
 #define SSD1312_SET_START_LINE             0x40
@@ -79,7 +83,22 @@ struct ssd1312_config {
 };
 
 struct ssd1312_data {
-#if CONFIG_SSD1312_TEST_PATTERN
+	/* Diagnostics, reported over the USB log every 10 s for the first minute or so. */
+	const struct device *dev;
+	struct k_work_delayable report_work;
+	uint32_t ok;
+	uint32_t fail;
+	uint32_t first_fail; /* number of the first failed I2C write, 0 if none */
+	int last_err;
+	uint16_t last_len;
+	bool last_cmd;
+	uint8_t stage; /* 0 not started, 1 commands, 2 clearing/test pattern, 3 display on */
+	uint8_t reports;
+#if CONFIG_SSD1312_COM_PAGE_H
+	/* COM-Page H mode: row-major, one byte = 8 pixels across the 64 side, 128 rows x 8 bytes. */
+	uint8_t fb[SSD1312_HEIGHT][SSD1312_WIDTH / 8];
+#elif CONFIG_SSD1312_TEST_PATTERN
+	/* SEG-Page H mode test pattern: vertical tiles, 16 pages x 64 columns. */
 	uint8_t fb[SSD1312_PAGES * SSD1312_WIDTH];
 #else
 	uint8_t unused;
@@ -89,11 +108,47 @@ struct ssd1312_data {
 static int ssd1312_write_bus(const struct device *dev, const uint8_t *buf, size_t len, bool command)
 {
 	const struct ssd1312_config *config = dev->config;
+	struct ssd1312_data *data = dev->data;
+	int ret = i2c_burst_write_dt(&config->bus,
+				     command ? SSD1312_CONTROL_ALL_BYTES_CMD
+					     : SSD1312_CONTROL_ALL_BYTES_DATA,
+				     buf, len);
 
-	return i2c_burst_write_dt(&config->bus,
-				  command ? SSD1312_CONTROL_ALL_BYTES_CMD
-					  : SSD1312_CONTROL_ALL_BYTES_DATA,
-				  buf, len);
+	if (ret) {
+		if (data->fail == 0U) {
+			data->first_fail = data->ok + 1U;
+		}
+		data->fail++;
+		data->last_err = ret;
+		data->last_len = len;
+		data->last_cmd = command;
+	} else {
+		data->ok++;
+	}
+
+	return ret;
+}
+
+static void ssd1312_report(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct ssd1312_data *data = CONTAINER_OF(dwork, struct ssd1312_data, report_work);
+
+	LOG_ERR("SSD1312 status: stage %u, I2C writes ok %u failed %u, first failure at write %u, last "
+		"error %d on a %u byte %s write",
+		data->stage, data->ok, data->fail, data->first_fail, data->last_err, data->last_len,
+		data->last_cmd ? "command" : "data");
+
+	if (++data->reports < 8U) {
+		k_work_reschedule(&data->report_work, K_SECONDS(10));
+	}
+}
+
+static inline void data_stage(const struct device *dev, uint8_t stage)
+{
+	struct ssd1312_data *data = dev->data;
+
+	data->stage = stage;
 }
 
 static int ssd1312_resume(const struct device *dev)
@@ -145,10 +200,55 @@ static int ssd1312_write_window(const struct device *dev, uint16_t x, uint16_t y
 	return 0;
 }
 
+#if CONFIG_SSD1312_COM_PAGE_H
+/* COM-Page H mode: send rows [row0, row1] and pages [page0, page1] from the row-major shadow buffer.
+ * The chip advances the page first, then the row, so the bytes go out row by row.
+ */
+static int ssd1312_push_rows(const struct device *dev, uint16_t row0, uint16_t row1, uint8_t page0,
+			     uint8_t page1)
+{
+	struct ssd1312_data *data = dev->data;
+	uint8_t cmd[] = {
+		SSD1312_SET_MEM_ADDR_MODE, SSD1312_MEM_ADDR_COM_PAGE_H,
+		SSD1312_SET_COLUMN_ADDR,   (uint8_t)row0,
+		(uint8_t)row1,             SSD1312_SET_PAGE_ADDR,
+		page0,                     page1,
+	};
+	uint8_t chunk[SSD1312_CHUNK];
+	size_t n = 0;
+
+	if (ssd1312_write_bus(dev, cmd, sizeof(cmd), true)) {
+		return -EIO;
+	}
+
+	for (uint16_t r = row0; r <= row1; r++) {
+		for (uint8_t pg = page0; pg <= page1; pg++) {
+			chunk[n++] = data->fb[r][pg];
+			if (n == sizeof(chunk)) {
+				if (ssd1312_write_bus(dev, chunk, n, false)) {
+					return -EIO;
+				}
+				n = 0;
+			}
+		}
+	}
+
+	if (n && ssd1312_write_bus(dev, chunk, n, false)) {
+		return -EIO;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_SSD1312_COM_PAGE_H */
+
 #if CONFIG_SSD1312_TEST_PATTERN
 static inline void test_px(struct ssd1312_data *data, uint16_t x, uint16_t y)
 {
+#if CONFIG_SSD1312_COM_PAGE_H
+	data->fb[y][x >> 3] |= BIT(x & 7);
+#else
 	data->fb[(y / 8) * SSD1312_WIDTH + x] |= BIT(y & 7);
+#endif
 }
 
 /* Known picture in logical (portrait) coordinates, x 0..63 to the right, y 0..127 down:
@@ -249,7 +349,36 @@ static int ssd1312_write(const struct device *dev, const uint16_t x, const uint1
 		return -EINVAL;
 	}
 
+#if CONFIG_SSD1312_COM_PAGE_H
+	/* LVGL gives vertical tiles (one byte = 8 pixels down). This mode wants one byte = 8 pixels
+	 * across. Transpose into the shadow buffer, then send the rows and pages that changed.
+	 */
+	struct ssd1312_data *data = dev->data;
+	const uint8_t *src = buf;
+
+	for (uint16_t tile = 0; tile < desc->height / 8U; tile++) {
+		for (uint16_t cx = 0; cx < desc->width; cx++) {
+			uint8_t b = src[tile * desc->width + cx];
+			uint16_t px = x + cx;
+			uint8_t mask = BIT(px & 7);
+
+			for (uint8_t k = 0; k < 8; k++) {
+				uint16_t py = y + tile * 8U + k;
+
+				if (b & BIT(k)) {
+					data->fb[py][px >> 3] |= mask;
+				} else {
+					data->fb[py][px >> 3] &= (uint8_t)~mask;
+				}
+			}
+		}
+	}
+
+	return ssd1312_push_rows(dev, y, y + desc->height - 1, x >> 3,
+				 (x + desc->width - 1) >> 3);
+#else
 	return ssd1312_write_window(dev, x, y, desc->width, desc->height, buf, buf_len);
+#endif
 }
 
 static int ssd1312_read(const struct device *dev, const uint16_t x, const uint16_t y,
@@ -305,6 +434,7 @@ static int ssd1312_init_device(const struct device *dev)
 		k_sleep(K_MSEC(1));
 	}
 
+	data_stage(dev, 1);
 	cmd[n++] = SSD1312_DISPLAY_OFF;
 	cmd[n++] = SSD1312_SET_CLOCK;
 	cmd[n++] = 0x80;
@@ -317,7 +447,8 @@ static int ssd1312_init_device(const struct device *dev)
 	cmd[n++] = IS_ENABLED(CONFIG_SSD1312_FLIP_X) ? SSD1312_SET_COM_FLIPPED
 						     : SSD1312_SET_COM_NORMAL;
 	cmd[n++] = SSD1312_SET_MEM_ADDR_MODE;
-	cmd[n++] = SSD1312_MEM_ADDR_SEG_PAGE_H;
+	cmd[n++] = IS_ENABLED(CONFIG_SSD1312_COM_PAGE_H) ? SSD1312_MEM_ADDR_COM_PAGE_H
+							 : SSD1312_MEM_ADDR_SEG_PAGE_H;
 	cmd[n++] = SSD1312_SET_PRECHARGE;
 	cmd[n++] = CONFIG_SSD1312_PRECHARGE;
 	cmd[n++] = SSD1312_SET_VCOMH;
@@ -343,7 +474,19 @@ static int ssd1312_init_device(const struct device *dev)
 		return -EIO;
 	}
 
+	data_stage(dev, 2);
+
+#if CONFIG_SSD1312_COM_PAGE_H
+	struct ssd1312_data *data = dev->data;
+
+	memset(data->fb, 0, sizeof(data->fb));
 #if CONFIG_SSD1312_TEST_PATTERN
+	ssd1312_draw_test_pattern(data);
+#endif
+	if (ssd1312_push_rows(dev, 0, SSD1312_HEIGHT - 1, 0, SSD1312_WIDTH / 8 - 1)) {
+		return -EIO;
+	}
+#elif CONFIG_SSD1312_TEST_PATTERN
 	struct ssd1312_data *data = dev->data;
 
 	ssd1312_draw_test_pattern(data);
@@ -366,6 +509,7 @@ static int ssd1312_init_device(const struct device *dev)
 #endif
 
 	k_sleep(K_MSEC(20));
+	data_stage(dev, 3);
 
 	return ssd1312_resume(dev);
 }
@@ -373,6 +517,11 @@ static int ssd1312_init_device(const struct device *dev)
 static int ssd1312_init(const struct device *dev)
 {
 	const struct ssd1312_config *config = dev->config;
+	struct ssd1312_data *data = dev->data;
+
+	data->dev = dev;
+	k_work_init_delayable(&data->report_work, ssd1312_report);
+	k_work_schedule(&data->report_work, K_SECONDS(3));
 
 	k_sleep(K_TIMEOUT_ABS_MS(config->ready_time_ms));
 
@@ -390,7 +539,7 @@ static int ssd1312_init(const struct device *dev)
 	}
 
 	if (ssd1312_init_device(dev)) {
-		LOG_ERR("Failed to initialize device");
+		LOG_ERR("Failed to initialize device (stage %u)", data->stage);
 		return -EIO;
 	}
 

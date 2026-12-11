@@ -37,6 +37,11 @@ config SSD1312_FLIP_X
 config SSD1312_FLIP_Y
 	bool "Mirror the picture top to bottom (SEG remap, A1h)"
 
+config SSD1312_COM_PAGE_H
+	bool "Use COM-Page H addressing (20h 01h) instead of SEG-Page H (20h 09h)"
+	help
+	  Row-major mode. Try this if SEG-Page H only fills half the screen.
+
 config SSD1312_TEST_PATTERN
 	bool "Draw a test pattern and ignore the display output (for finding the screen mapping)"
 	help
