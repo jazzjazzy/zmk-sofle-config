@@ -106,15 +106,16 @@ config SOFLE_LOCK_INDICATORS
 	default y
 	depends on SOFLE_STATUS_SCREEN
 	depends on ZMK_HID_INDICATORS
-	select LV_OBJ_LABEL
+	select LV_USE_IMG
 	help
-	  src/lock_indicators.c. Needs CONFIG_ZMK_HID_INDICATORS=y (the computer's lock lights) and, for
-	  the right half, CONFIG_ZMK_SPLIT_PERIPHERAL_HID_INDICATORS=y; both are in config/sofle.conf.
+	  src/lock_indicators.c, icons from tools/lock_icons_art.py. Needs CONFIG_ZMK_HID_INDICATORS=y
+	  (the computer's lock lights) and, for the right half,
+	  CONFIG_ZMK_SPLIT_PERIPHERAL_HID_INDICATORS=y; both are in config/sofle.conf.
 
 config SOFLE_LOCK_INDICATORS_Y
-	int "How far down the first lock indicator row sits, in pixels"
-	default 15
+	int "How far down the row of lock icons sits, in pixels"
+	default 19
 	depends on SOFLE_LOCK_INDICATORS
 	help
-	  Row 1 (CAPS) starts here, row 2 (NUM, SCR) 12 pixels lower. 15 leaves an even 3-pixel gap
-	  to the battery above and to the connection icon at SOFLE_STATUS_ICON_Y = 40 below.
+	  Top of the 18-pixel icons. 19 centres them between the battery (ends at row 14) and the
+	  connection icon at SOFLE_STATUS_ICON_Y = 40 (starts at row 42).

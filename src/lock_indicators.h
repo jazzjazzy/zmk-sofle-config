@@ -6,7 +6,7 @@
 
 #include <lvgl.h>
 
-/* Create the three labels on the given screen, at their fixed spots, and start following the
+/* Create the three icons on the given screen, at their fixed spots, and start following the
  * computer's lock lights.
  */
 void sofle_lock_indicators_create(lv_obj_t *parent);

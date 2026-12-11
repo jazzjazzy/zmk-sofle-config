@@ -7,8 +7,8 @@
  * half) moves down by CONFIG_SOFLE_STATUS_ICON_Y pixels so it no longer sits on top of the battery
  * percentage. Battery stays top right, layer name stays bottom left. With CONFIG_SOFLE_BONGO_CAT a
  * Bongo Cat sits just above the layer name and slaps the desk with alternating paws as you type.
- * With CONFIG_SOFLE_LOCK_INDICATORS, CAPS / NUM / SCR appear between the battery and the connection
- * icon while that lock is on.
+ * With CONFIG_SOFLE_LOCK_INDICATORS, Caps / Num / Scroll Lock icons ([A] [1] [arrow]) appear between
+ * the battery and the connection icon while that lock is on.
  *
  * Used when CONFIG_ZMK_DISPLAY_STATUS_SCREEN_CUSTOM=y (config/sofle.conf). This file is the place to
  * start for a different layout later.
@@ -71,7 +71,7 @@ lv_obj_t *zmk_display_status_screen() {
 #endif
 
 #if IS_ENABLED(CONFIG_SOFLE_LOCK_INDICATORS)
-    /* CAPS / NUM / SCR, between the battery and the connection icon, shown only while on */
+    /* Lock icons, between the battery and the connection icon, shown only while on */
     sofle_lock_indicators_create(screen);
 #endif
 
