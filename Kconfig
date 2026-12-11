@@ -67,3 +67,23 @@ config SSD1312_PRECHARGE
 	default 0x22
 
 endif # SSD1312
+
+config SOFLE_STATUS_SCREEN
+	bool "Sofle status screen for the 64x128 OLEDs (src/status_screen.c)"
+	default y if ZMK_DISPLAY_STATUS_SCREEN_CUSTOM
+	depends on ZMK_DISPLAY
+	select LV_OBJ_LABEL
+	imply LV_USE_THEME_MONO
+	imply ZMK_WIDGET_LAYER_STATUS
+	imply ZMK_WIDGET_BATTERY_STATUS
+	imply ZMK_WIDGET_OUTPUT_STATUS
+	imply ZMK_WIDGET_PERIPHERAL_STATUS
+	help
+	  Same widgets as ZMK's built-in status screen; the connection icon sits lower so it does not
+	  overlap the battery on a 64-pixel-wide screen. "imply" leaves out the widgets a half cannot
+	  have (output status on the right half, peripheral status on the left).
+
+config SOFLE_STATUS_ICON_Y
+	int "How far down the connection icon sits, in pixels"
+	default 40
+	depends on SOFLE_STATUS_SCREEN
