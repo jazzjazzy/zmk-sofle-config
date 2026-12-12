@@ -67,15 +67,15 @@
             // blank = transparent (falls through to the layer below), xxx = does nothing
             // x/Mod = home-row hold-tap: tap = the letter, hold = the modifier
             // ---------------------------------------------------------------------------------------------------------------------------------------------
-            // |    `    |    1    |    2    |    3    |    4    |    5    |                   |    6    |    7    |    8    |    9    |    0    |   BKSP  |
-            // |   ESC   |    Q    |    W    |    E    |    R    |    T    |                   |    Y    |    U    |    I    |    O    |    P    |    \    |
+            // |   ESC   |    1    |    2    |    3    |    4    |    5    |                   |    6    |    7    |    8    |    9    |    0    |   BKSP  |
+            // |    `    |    Q    |    W    |    E    |    R    |    T    |                   |    Y    |    U    |    I    |    O    |    P    |    \    |
             // |   TAB   |    A    |  S/Sft  |  D/Gui  |  F/Alt  |  G/Ctl  |                   |  H/Ctl  |  J/Alt  |  K/Gui  |  L/Sft  |    ;    |    '    |
             // |   SHFT  |    Z    |    X    |    C    |    V    |    B    |   MUTE  |   PLAY  |    N    |    M    |    ,    |    .    |    /    |   SHFT  |
             //                     |   CTRL  |   GUI   |   ALT   |  LOWER  |   SPC   |   ENT   |  RAISE  |   ALT   |   GUI   |   CTRL  |
 
             bindings = <
-&kp GRAVE  &kp N1  &kp N2       &kp N3      &kp N4      &kp N5                            &kp N6       &kp N7      &kp N8      &kp N9       &kp N0    &kp BSPC
-&kp ESC    &kp Q   &kp W        &kp E       &kp R       &kp T                             &kp Y        &kp U       &kp I       &kp O        &kp P     &kp BSLH
+&kp ESC    &kp N1  &kp N2       &kp N3      &kp N4      &kp N5                            &kp N6       &kp N7      &kp N8      &kp N9       &kp N0    &kp BSPC
+&kp GRAVE  &kp Q   &kp W        &kp E       &kp R       &kp T                             &kp Y        &kp U       &kp I       &kp O        &kp P     &kp BSLH
 &kp TAB    &kp A   &hm LSHFT S  &hm LGUI D  &hm LALT F  &hm LCTRL G                       &hm RCTRL H  &hm RALT J  &hm RGUI K  &hm RSHFT L  &kp SEMI  &kp SQT
 &kp LSHFT  &kp Z   &kp X        &kp C       &kp V       &kp B        &kp C_MUTE  &kp C_PP  &kp N        &kp M       &kp COMMA   &kp DOT      &kp FSLH  &kp RSHFT
                    &kp LCTRL    &kp LGUI    &kp LALT    &mo LOWER    &kp SPACE   &kp RET  &mo RAISE    &kp RALT    &kp RGUI    &kp RCTRL
@@ -89,18 +89,19 @@
 
             // blank = transparent (falls through to the layer below), xxx = does nothing
             // ---------------------------------------------------------------------------------------------------------------------------------------------
-            // |   ESC   |    F1   |    F2   |    F3   |    F4   |    F5   |                   |    F6   |    F7   |    F8   |    F9   |   F10   |   F11   |
-            // |         |    !    |    @    |    #    |    $    |    {    |                   |    }    |   Kp7   |   Kp8   |   Kp9   |   Kp0   |   F12   |
-            // |         |    %    |    6    |    7    |    8    |    [    |                   |    ]    |   Kp4   |   Kp5   |   Kp6   |  KpAdd  |    =    |
-            // |         |    _    |    <    |    >    |    :    |    (    |         |         |    )    |   Kp1   |   Kp2   |   Kp3   |    \    |  KpCom  |
-            //                     |  KpAdd  |    -    |    =    |         |         |         |         |         |   Kp0   |  KpEnt  |
+            // Right half = number pad. Kp digits and Kp. need the computer's Num Lock on (the [1] icon on the screen).
+            // |    F1   |    F2   |    F3   |    F4   |    F5   |    F6   |                   |    F7   |    F8   |    F9   |   F10   |   F11   |   F12   |
+            // |         |    !    |    @    |    #    |    $    |    {    |                   |    }    |   Kp7   |   Kp8   |   Kp9   |   Kp-   |   Kp*   |
+            // |         |    %    |    ^    |    &    |    *    |    [    |                   |    ]    |   Kp4   |   Kp5   |   Kp6   |   Kp+   |   Kp/   |
+            // |         |    _    |    <    |    >    |    :    |    (    |         |         |    )    |   Kp1   |   Kp2   |   Kp3   |   Kp.   |   Kp=   |
+            //                     |    +    |    -    |    =    |         |         |         |         |   BKSP  |   Kp0   |  KpEnt  |
 
             bindings = <
-&kp ESC  &kp F1       &kp F2       &kp F3     &kp F4      &kp F5                          &kp F6    &kp F7     &kp F8     &kp F9        &kp F10      &kp F11
-&trans   &kp EXCL     &kp AT_SIGN  &kp HASH   &kp DOLLAR  &kp LBRC                        &kp RBRC  &kp KP_N7  &kp KP_N8  &kp KP_N9     &kp KP_N0    &kp F12
-&trans   &kp PERCENT  &kp N6       &kp N7     &kp N8      &kp LBKT                        &kp RBKT  &kp KP_N4  &kp KP_N5  &kp KP_N6     &kp KP_PLUS  &kp EQUAL
-&trans   &kp UNDER    &kp LT       &kp GT     &kp COLON   &kp LPAR  &trans      &trans    &kp RPAR  &kp KP_N1  &kp KP_N2  &kp KP_N3     &kp BSLH     &kp KP_COMMA
-                      &kp KP_PLUS  &kp MINUS  &kp EQUAL   &trans    &trans      &trans    &trans    &trans     &kp KP_N0  &kp KP_ENTER
+&kp F1   &kp F2       &kp F3       &kp F4         &kp F5        &kp F6                    &kp F7    &kp F8     &kp F9     &kp F10       &kp F11       &kp F12
+&trans   &kp EXCL     &kp AT_SIGN  &kp HASH       &kp DOLLAR    &kp LBRC                  &kp RBRC  &kp KP_N7  &kp KP_N8  &kp KP_N9     &kp KP_MINUS  &kp KP_MULTIPLY
+&trans   &kp PERCENT  &kp CARET    &kp AMPERSAND  &kp ASTERISK  &kp LBKT                  &kp RBKT  &kp KP_N4  &kp KP_N5  &kp KP_N6     &kp KP_PLUS   &kp KP_SLASH
+&trans   &kp UNDER    &kp LT       &kp GT         &kp COLON     &kp LPAR  &trans  &trans  &kp RPAR  &kp KP_N1  &kp KP_N2  &kp KP_N3     &kp KP_DOT    &kp KP_EQUAL
+                      &kp PLUS     &kp MINUS      &kp EQUAL     &trans    &trans  &trans  &trans    &kp BSPC   &kp KP_N0  &kp KP_ENTER
             >;
 
             sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN &inc_dec_kp PG_UP PG_DN>;
