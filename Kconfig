@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config SSD1312
+	bool "64x128 portrait OLED driver for the GME64128-02 (I2C, SH1107 setup)"
+	default y
+	depends on DT_HAS_SOLOMON_SSD1312_ENABLED
+	select I2C
+	help
+	  Driver for the GME64128-02 module. Sold as SSD1312, behaves as SH1107. See
+	  drivers/display/ssd1312.c.
+
+if SSD1312
+
+config SSD1312_DISPLAY_OFFSET
+	hex "Display offset (D3h)"
+	default 0x60
+	help
+	  u8g2 uses 60h for SH1107 64x128 panels.
+
+config SSD1312_COLUMN_OFFSET
+	int "Column offset added to every column address"
+	range 0 64
+	default 0
+	help
+	  u8g2 uses 0 for SH1107 64x128; some 64x128 panels need 32.
+
+config SSD1312_ROTATE_180
+	bool "Turn the picture upside down (software)"
+	default y
+	help
+	  Measured on the GME64128-02: with A0h/C0h the picture is upside down when the ribbon end of
+	  the module is at the top. This turns it the right way up without moving it off the visible
+	  columns.
+
+config SSD1312_SEG_REMAP
+	bool "Segment remap (A1h instead of A0h): mirrors left to right"
+
+config SSD1312_COM_REVERSE
+	bool "Reverse COM scan (C8h instead of C0h): mirrors top to bottom"
+
+config SSD1312_DCDC_COMMAND
+	hex "DC-DC setting sent after ADh (8Ah off, 8Bh on); 0 = do not send"
+	default 0x0
+	help
+	  u8g2's SH1107 64x128 setup does not send ADh at all.
+
+config SSD1312_POWER_CYCLE
+	bool "Cut and restore the OLED power rail at boot (true power-on reset)"
+	default y
+	help
+	  Drives the nice!nano's external-power pin (P0.13) low for one second, then high, before
+	  starting the display. Without it the OLED keeps its old memory and settings across reflashes.
+
+config SSD1312_TEST_PATTERN
+	bool "Draw a test pattern and ignore the display output (for checking orientation)"
+	help
+	  Shows a border, rulers, corner squares and a letter F in normal video. Debug only.
+	  An upright F near the top left means no mirroring is needed.
+
+config SSD1312_CONTRAST
+	int "Contrast (0 to 255)"
+	range 0 255
+	default 79
+
+config SSD1312_PRECHARGE
+	hex "Pre-charge period byte (D9h)"
+	default 0x22
+
+endif # SSD1312
+
+config SOFLE_STATUS_SCREEN
+	bool "Sofle status screen for the 64x128 OLEDs (src/status_screen.c)"
+	default y if ZMK_DISPLAY_STATUS_SCREEN_CUSTOM
+	depends on ZMK_DISPLAY
+	select LV_OBJ_LABEL
+	imply LV_USE_THEME_MONO
+	imply ZMK_WIDGET_LAYER_STATUS
+	imply ZMK_WIDGET_BATTERY_STATUS
+	imply ZMK_WIDGET_OUTPUT_STATUS
+	imply ZMK_WIDGET_PERIPHERAL_STATUS
+	help
+	  Same widgets as ZMK's built-in status screen; the connection icon sits lower so it does not
+	  overlap the battery on a 64-pixel-wide screen. "imply" leaves out the widgets a half cannot
+	  have (output status on the right half, peripheral status on the left).
+
+config SOFLE_STATUS_ICON_Y
+	int "How far down the connection icon sits, in pixels"
+	default 40
+	depends on SOFLE_STATUS_SCREEN
+
+config SOFLE_BONGO_CAT
+	bool "Bongo Cat on the status screen: a paw slaps the desk on every key press"
+	default y
+	depends on SOFLE_STATUS_SCREEN
+	select LV_USE_IMG
+	help
+	  src/bongo_cat.c, frames from tools/bongo_cat_art.py.
+
+config SOFLE_BONGO_CAT_BOTTOM
+	int "How far above the bottom of the screen the cat sits, in pixels"
+	default 18
+	depends on SOFLE_BONGO_CAT
+
+config SOFLE_LOCK_INDICATORS
+	bool "Caps / Num / Scroll Lock indicators on the status screen"
+	default y
+	depends on SOFLE_STATUS_SCREEN
+	depends on ZMK_HID_INDICATORS
+	select LV_USE_IMG
+	help
+	  src/lock_indicators.c, icons from tools/lock_icons_art.py. Needs CONFIG_ZMK_HID_INDICATORS=y
+	  (the computer's lock lights) and, for the right half,
+	  CONFIG_ZMK_SPLIT_PERIPHERAL_HID_INDICATORS=y; both are in config/sofle.conf.
+
+config SOFLE_LOCK_INDICATORS_Y
+	int "How far down the row of lock icons sits, in pixels"
+	default 19
+	depends on SOFLE_LOCK_INDICATORS
+	help
+	  Top of the 18-pixel icons. 19 centres them between the battery (ends at row 14) and the
+	  connection icon at SOFLE_STATUS_ICON_Y = 40 (starts at row 42).

@@ -15,6 +15,22 @@
 #define RAISE 2
 #define ADJUST 3
 
+// 1.3" OLED, GME64128-02: SSD1312 controller, 64 wide x 128 high (portrait), I2C.
+// Driver: drivers/display/ssd1312.c in this repo. To go back to the 0.91" SSD1306 screens, delete this block.
+&oled {
+    compatible = "solomon,ssd1312";
+    width = <64>;
+    height = <128>;
+    /delete-property/ segment-offset;
+    /delete-property/ page-offset;
+    /delete-property/ display-offset;
+    /delete-property/ multiplex-ratio;
+    /delete-property/ segment-remap;
+    /delete-property/ com-invdir;
+    /delete-property/ com-sequential;
+    /delete-property/ prechargep;
+};
+
 / {
     // Activate ADJUST layer by pressing raise and lower
 
@@ -27,25 +43,42 @@
         };
     };
 
+    behaviors {
+        // Home-row mod: tap = letter, hold = modifier (same feel as QMK's default mod-tap).
+        // Tune tapping-term-ms (hold time) and require-prior-idle-ms (ignore holds while typing fast).
+        hm: homerow_mods {
+            compatible = "zmk,behavior-hold-tap";
+            label = "HOMEROW_MODS";
+            #binding-cells = <2>;
+            flavor = "tap-preferred";
+            tapping-term-ms = <600>;
+            require-prior-idle-ms = <125>;
+            bindings = <&kp>, <&kp>;
+        };
+    };
+
     keymap {
         compatible = "zmk,keymap";
 
         default_layer {
             display-name = "default";
 
-            // ------------------------------------------------------------------------------------------------------------
-            // |   `   |  1  |  2  |  3   |  4   |  5   |                   |  6   |  7    |  8    |  9   |   0   | BKSPC |
-            // |  ESC  |  Q  |  W  |  E   |  R   |  T   |                   |  Y   |  U    |  I    |  O   |   P   |   |   |
-            // |  TAB  |  A  |  S  |  D   |  F   |  G   |                   |  H   |  J    |  K    |  L   |   ;   |   '   |
-            // | SHIFT |  Z  |  X  |  C   |  V   |  B   |  MUTE  |  |       |  N   |  M    |  ,    |  .   |   /   | SHIFT |
-            //               | GUI | ALT  | CTRL | LOWER|  SPACE |  | ENTER | RAISE| CTRL  | ALT   | GUI  |
+            // Home-row mods: hold S D F G / H J K L for Shift, Gui, Alt, Ctrl (mirrored on the right).
+            // blank = transparent (falls through to the layer below), xxx = does nothing
+            // x/Mod = home-row hold-tap: tap = the letter, hold = the modifier
+            // ---------------------------------------------------------------------------------------------------------------------------------------------
+            // |    `    |    1    |    2    |    3    |    4    |    5    |                   |    6    |    7    |    8    |    9    |    0    |   BKSP  |
+            // |   ESC   |    Q    |    W    |    E    |    R    |    T    |                   |    Y    |    U    |    I    |    O    |    P    |    \    |
+            // |   TAB   |    A    |  S/Sft  |  D/Gui  |  F/Alt  |  G/Ctl  |                   |  H/Ctl  |  J/Alt  |  K/Gui  |  L/Sft  |    ;    |    '    |
+            // |   SHFT  |    Z    |    X    |    C    |    V    |    B    |   MUTE  |   PLAY  |    N    |    M    |    ,    |    .    |    /    |   SHFT  |
+            //                     |   CTRL  |   GUI   |   ALT   |  LOWER  |   SPC   |   ENT   |  RAISE  |   ALT   |   GUI   |   CTRL  |
 
             bindings = <
-&kp GRAVE  &kp N1  &kp N2     &kp N3    &kp N4    &kp N5                            &kp N6     &kp N7    &kp N8     &kp N9     &kp N0    &kp BSPC
-&kp ESC    &kp Q   &kp W      &kp E     &kp R     &kp T                             &kp Y      &kp U     &kp I      &kp O      &kp P     &kp BSLH
-&kp TAB    &kp A   &kp S      &kp D     &kp F     &kp G                             &kp H      &kp J     &kp K      &kp L      &kp SEMI  &kp SQT
-&kp LSHFT  &kp Z   &kp X      &kp C     &kp V     &kp B      &kp C_MUTE    &none    &kp N      &kp M     &kp COMMA  &kp DOT    &kp FSLH  &kp RSHFT
-                   &kp LCTRL  &kp LGUI  &kp LALT  &mo LOWER  &kp SPACE     &kp RET  &mo RAISE  &kp RALT  &kp RGUI   &kp RCTRL
+&kp GRAVE  &kp N1  &kp N2       &kp N3      &kp N4      &kp N5                            &kp N6       &kp N7      &kp N8      &kp N9       &kp N0    &kp BSPC
+&kp ESC    &kp Q   &kp W        &kp E       &kp R       &kp T                             &kp Y        &kp U       &kp I       &kp O        &kp P     &kp BSLH
+&kp TAB    &kp A   &hm LSHFT S  &hm LGUI D  &hm LALT F  &hm LCTRL G                       &hm RCTRL H  &hm RALT J  &hm RGUI K  &hm RSHFT L  &kp SEMI  &kp SQT
+&kp LSHFT  &kp Z   &kp X        &kp C       &kp V       &kp B        &kp C_MUTE  &kp C_PP  &kp N        &kp M       &kp COMMA   &kp DOT      &kp FSLH  &kp RSHFT
+                   &kp LCTRL    &kp LGUI    &kp LALT    &mo LOWER    &kp SPACE   &kp RET  &mo RAISE    &kp RALT    &kp RGUI    &kp RCTRL
             >;
 
             sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN &inc_dec_kp UP DOWN>;
@@ -54,20 +87,20 @@
         lower_layer {
             display-name = "lower";
 
-            // TODO: Some binds are waiting for shifted keycode support.
-            // ------------------------------------------------------------------------------------------------------------
-            // |       |  F1 |  F2 |  F3  |  F4  |  F5  |                   |  F6  |  F7   |  F8   |  F9  |  F10  |  F11  |
-            // |   `   |  !  |  2  |  3   |  #   |  [   |                   |  ]   |  7    |  8    |  9   |   0   |  F12  |
-            // |       |  =  |  @  |  #   |  &   |  {   |                   |  }   |  4    |  5    |  6   |   =   |   |   |
-            // |       |     |  -  |  +   |      |  (   |        |  |       |  )   |  1    |  2    |  3   |   \   |       |
-            //               |     |      |      |      |        |  |  BKSP |      |       |       |      |
+            // blank = transparent (falls through to the layer below), xxx = does nothing
+            // ---------------------------------------------------------------------------------------------------------------------------------------------
+            // |   ESC   |    F1   |    F2   |    F3   |    F4   |    F5   |                   |    F6   |    F7   |    F8   |    F9   |   F10   |   F11   |
+            // |         |    !    |    @    |    #    |    $    |    {    |                   |    }    |   Kp7   |   Kp8   |   Kp9   |   Kp0   |   F12   |
+            // |         |    %    |    6    |    7    |    8    |    [    |                   |    ]    |   Kp4   |   Kp5   |   Kp6   |  KpAdd  |    =    |
+            // |         |    _    |    <    |    >    |    :    |    (    |         |         |    )    |   Kp1   |   Kp2   |   Kp3   |    \    |  KpCom  |
+            //                     |  KpAdd  |    -    |    =    |         |         |         |         |         |   Kp0   |  KpEnt  |
 
             bindings = <
-&trans     &kp F1     &kp F2       &kp F3       &kp F4        &kp F5                              &kp F6             &kp F7  &kp F8  &kp F9  &kp F10    &kp F11
-&kp GRAVE  &kp EXCL   &kp AT_SIGN  &kp HASH     &kp DOLLAR    &kp LBKT                            &kp RIGHT_BRACKET  &kp N7  &kp N8  &kp N9  &kp N0     &kp F12
-&trans     &kp EQUAL  &kp CARET    &kp AMPS     &kp ASTERISK  &kp LEFT_BRACE                      &kp RIGHT_BRACE    &kp N4  &kp N5  &kp N6  &kp EQUAL  &kp PIPE
-&trans     &none      &kp MINUS    &kp KP_PLUS  &none         &kp LPAR        &trans    &trans    &kp RPAR           &kp N1  &kp N2  &kp N3  &kp BSLH   &trans
-                      &trans       &trans       &trans        &trans          &trans    &kp BSPC  &trans             &trans  &trans  &trans
+&kp ESC  &kp F1       &kp F2       &kp F3     &kp F4      &kp F5                          &kp F6    &kp F7     &kp F8     &kp F9        &kp F10      &kp F11
+&trans   &kp EXCL     &kp AT_SIGN  &kp HASH   &kp DOLLAR  &kp LBRC                        &kp RBRC  &kp KP_N7  &kp KP_N8  &kp KP_N9     &kp KP_N0    &kp F12
+&trans   &kp PERCENT  &kp N6       &kp N7     &kp N8      &kp LBKT                        &kp RBKT  &kp KP_N4  &kp KP_N5  &kp KP_N6     &kp KP_PLUS  &kp EQUAL
+&trans   &kp UNDER    &kp LT       &kp GT     &kp COLON   &kp LPAR  &trans      &trans    &kp RPAR  &kp KP_N1  &kp KP_N2  &kp KP_N3     &kp BSLH     &kp KP_COMMA
+                      &kp KP_PLUS  &kp MINUS  &kp EQUAL   &trans    &trans      &trans    &trans    &trans     &kp KP_N0  &kp KP_ENTER
             >;
 
             sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN &inc_dec_kp PG_UP PG_DN>;
@@ -76,27 +109,29 @@
         raise_layer {
             display-name = "raise";
 
-            // ------------------------------------------------------------------------------------------------------------
-            // |       |      |      |       |       | PGUP |                |      |      |       |      |       |       |
-            // | CAPS  |      |      |  UP   |       | PGDN |                |      |  INS | HOME  | END  |       |       |
-            // |       |      | LEFT | DOWN  | RIGHT | CAPS |                |      |  CUT | COPY  |PASTE |  DEL  | BKSPC |
-            // |       | UNDO |LA(LT)| RC(L) | LA(RT)|      |      |  |      |      |      |       |      |       |       |
-            //                |      |       |       |      |      |  |      |      |      |       |      |
+            // blank = transparent (falls through to the layer below), xxx = does nothing
+            // ---------------------------------------------------------------------------------------------------------------------------------------------
+            // |   ESC   |   xxx   |   NEXT  |   PREV  |   STOP  |   PGUP  |                   |   xxx   |   xxx   |   xxx   |   BRI+  |   BRI-  |  PRTSC  |
+            // |   CAPS  |   xxx   |   xxx   |    UP   |   xxx   |   PGDN  |                   |   INS   |   HOME  |   PGUP  |   xxx   |   xxx   |  SCRLK  |
+            // |  NUMLK  |   xxx   |   LEFT  |   DOWN  |  RIGHT  |   CAPS  |                   |   DEL   |   END   |   PGDN  |   xxx   |   xxx   |   xxx   |
+            // |         |   xxx   |  C+S+X  |  C+S+C  |  C+S+V  |   xxx   |         |         |   xxx   |   xxx   |   xxx   |   xxx   |   xxx   |         |
+            //                     |         |         |         |         |         |         |         |         |         |         |
 
             bindings = <
-&none     &none       &none         &none      &none          &kp PG_UP                    &trans  &trans     &trans      &trans       &trans   &trans
-&kp CAPS  &none       &none         &kp UP     &trans         &kp PG_DN                    &none   &kp INS    &kp HOME    &kp END      &none    &trans
-&trans    &none       &kp LEFT      &kp DOWN   &kp RIGHT      &kp CLCK                     &none   &kp K_CUT  &kp K_COPY  &kp K_PASTE  &kp DEL  &kp BSPC
-&trans    &kp K_UNDO  &kp LA(LEFT)  &kp RC(L)  &kp LA(RIGHT)  &trans     &trans    &trans  &trans  &trans     &trans      &trans       &trans   &trans
-                      &trans        &trans     &trans         &trans     &trans    &trans  &trans  &trans     &trans      &trans
+&kp ESC         &none  &kp C_NEXT  &kp C_PREV  &kp C_STOP  &kp PG_UP                  &none    &none     &none      &kp C_BRI_UP  &kp C_BRI_DN  &kp PSCRN
+&kp CAPS        &none  &none       &kp UP     &none      &kp PG_DN                  &kp INS  &kp HOME  &kp PG_UP  &none         &none         &kp SLCK
+&kp KP_NUMLOCK  &none  &kp LEFT    &kp DOWN   &kp RIGHT  &kp CAPS                   &kp DEL  &kp END   &kp PG_DN  &none         &none         &none
+&trans          &none  &kp LC(LS(X))  &kp LC(LS(C))  &kp LC(LS(V))  &none      &trans  &trans  &none    &none     &none      &none         &none         &trans
+                       &trans      &trans     &trans     &trans     &trans  &trans  &trans   &trans    &trans     &trans
             >;
         };
 
         adjust_layer {
+            // BOOT = put THIS half into firmware-update mode (the key acts on the half it is pressed on), so the reset button is not needed.
             // ----------------------------------------------------------------------------------------------------------------------------
             // | BTCLR  |  BT1    |  BT2    |   BT3   |   BT4   |   BT5   |                  |      |      |       |EXTOFF|       |       |
             // | EXTPWR | RGB_HUD | RGB_HUI | RGB_SAD | RGB_SAI | RGB_EFF |                  |      |      |       |EXTON |       |       |
-            // |        | RGB_BRD | RGB_BRI |         |         |         |                  |      |      |       |      |       |       |
+            // | BOOT   | RGB_BRD | RGB_BRI |         |         |         |                  |      |      |       |      |       | BOOT  |
             // |        |         |         |         |         |         | RGB_TOG | |      |      |      |       |      |       |       |
             //                    |         |         |         |         |         | |      |      |      |       |      |
 
@@ -104,7 +139,7 @@
             bindings = <
 &bt BT_CLR         &bt BT_SEL 0     &bt BT_SEL 1     &bt BT_SEL 2     &bt BT_SEL 3     &bt BT_SEL 4                               &none  &none  &none  &ext_power EP_OFF  &none  &none
 &ext_power EP_TOG  &rgb_ug RGB_HUD  &rgb_ug RGB_HUI  &rgb_ug RGB_SAD  &rgb_ug RGB_SAI  &rgb_ug RGB_EFF                            &none  &none  &none  &ext_power EP_ON   &none  &none
-&none              &rgb_ug RGB_BRD  &rgb_ug RGB_BRI  &none            &none            &none                                      &none  &none  &none  &none              &none  &none
+&bootloader        &rgb_ug RGB_BRD  &rgb_ug RGB_BRI  &none            &none            &none                                      &none  &none  &none  &none              &none  &bootloader
 &none              &none            &none            &none            &none            &none            &rgb_ug RGB_TOG    &none  &none  &none  &none  &none              &none  &none
                                     &none            &none            &none            &none            &none              &none  &none  &none  &none  &none
             >;
